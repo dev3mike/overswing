@@ -64,7 +64,11 @@ export class Ride {
   private turnHeight = 0;
   private events: RideEvent[] = [];
 
-  constructor(readonly difficulty: Difficulty) {}
+  readonly difficulty: Difficulty;
+
+  constructor(difficulty: Difficulty) {
+    this.difficulty = difficulty;
+  }
 
   /** Height of the seat in chain lengths: 0 at the bottom, 1 level, 2 over the top. */
   get height(): number {
