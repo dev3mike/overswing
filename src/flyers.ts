@@ -7,6 +7,9 @@ import { BALLOONS } from './rules';
 
 const BUNCH = 7;
 const BIRDS = 28;
+/** Half the helicopter's widest span with its rotor, plus a little air. */
+const HELICOPTER_REACH = 6.5;
+const HELICOPTER_DISTANCE = 36;
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -37,6 +40,9 @@ export class Flyers {
   readonly engine = { level: 0, pan: 0 };
   private readonly bunches: THREE.InstancedMesh;
   private readonly bunchMatrices: THREE.Matrix4[] = [];
+  private readonly bunchCenters: THREE.Vector3[] = [];
+  private readonly bunchSize: number;
+  private readonly popped = new Set<number>();
   private readonly flock: THREE.InstancedMesh;
   private readonly flockOffsets: THREE.Vector3[];
   private readonly helicopter = new THREE.Group();
@@ -44,7 +50,7 @@ export class Flyers {
   private readonly tailRotor: THREE.Mesh;
   private readonly clock = { value: 0 };
   private readonly random: () => number;
-  private flight: { kind: Flyby; center: THREE.Vector3; heading: number; time: number; age: number } | null = null;
+  private flight: { kind: Flyby; center: THREE.Vector3; heading: number; clear: number; time: number; age: number } | null = null;
 
   constructor(
     private readonly city: City,
@@ -52,6 +58,7 @@ export class Flyers {
     landmarkZ: number,
   ) {
     this.random = seeded(city.id.length * 311 + 5);
+    this.bunchSize = THREE.MathUtils.clamp(city.height * 0.0032, 0.6, 1.9);
     this.bunches = this.makeBunches();
     this.flock = this.makeFlock();
     this.flockOffsets = Array.from({ length: BIRDS }, () => new THREE.Vector3((this.random() - 0.5) * 26, (this.random() - 0.5) * 9, (this.random() - 0.5) * 11));
@@ -63,24 +70,36 @@ export class Flyers {
   }
 
   reset(): void {
+    this.popped.clear();
     this.bunchMatrices.forEach((matrix, i) => this.bunches.setMatrixAt(i, matrix));
     this.bunches.instanceMatrix.needsUpdate = true;
     this.land();
   }
 
   pop(index: number): void {
+    this.popped.add(index);
     for (let i = 0; i < BUNCH; i++) this.bunches.setMatrixAt(index * BUNCH + i, HIDDEN);
     this.bunches.instanceMatrix.needsUpdate = true;
   }
 
-  /** Sends something across the rider's view so that it passes just as the swing stops. Returns what flew, if anything fits. */
-  launch(kind: Flyby, turn: Turn): Flyby | null {
+  /**
+   * Sends something across the rider's view so that it passes just as the swing stops. Returns what flew, if anything fits.
+   * `viewWidth` is half the width of the view, one metre ahead.
+   */
+  launch(kind: Flyby, turn: Turn, viewWidth: number): Flyby | null {
     const { height, buildings } = this.city;
-    const center = this.inView(turn.angle, kind === 'birds' ? 19 : 36);
+    const center = this.inView(turn.angle, kind === 'birds' ? 19 : HELICOPTER_DISTANCE);
     // Never through the rooftops.
     if (center.y < (kind === 'birds' ? buildings.high + 4 : Math.max(buildings.high + 15, buildings.tallest * 0.7))) return null;
     if (center.z < -height - 60) center.z = -height - 60;
-    this.flight = { kind, center, heading: this.random() < 0.5 ? -1 : 1, time: turn.time, age: 0 };
+    let clear = 0;
+    if (kind === 'helicopter') {
+      const hidden = this.hiddenByBalloons(turn.angle, center);
+      if (hidden > 0) clear = hidden + HELICOPTER_REACH;
+      // No room left on a narrow screen between the balloons and the edge.
+      if (clear + HELICOPTER_REACH > viewWidth * HELICOPTER_DISTANCE) return null;
+    }
+    this.flight = { kind, center, heading: this.random() < 0.5 ? -1 : 1, clear, time: turn.time, age: 0 };
     this.flock.visible = kind === 'birds';
     this.helicopter.visible = kind === 'helicopter';
     return kind;
@@ -98,7 +117,7 @@ export class Flyers {
       return;
     }
     if (flight.kind === 'birds') this.moveFlock(flight.center, flight.heading, since);
-    else this.moveHelicopter(flight.center, flight.heading, since, camera, dt);
+    else this.moveHelicopter(flight, since, camera, dt);
   }
 
   private land(): void {
@@ -117,6 +136,25 @@ export class Flyers {
     return this.onArc(angle, 0.8 + distance * 0.06, distance);
   }
 
+  /**
+   * How far to each side of `target` the balloons block the view from the turn at `angle`.
+   * The swing is never closer to them than at the turn, so what is clear then is clear all the way past.
+   */
+  private hiddenByBalloons(angle: number, target: THREE.Vector3): number {
+    const eye = this.onArc(angle, 0.8, 0);
+    const ahead = new THREE.Vector3(0, 0, -1).applyAxisAngle(X, angle);
+    const targetDepth = target.clone().sub(eye).dot(ahead);
+    // The outermost balloon of a bunch: its string leans out, and it is one balloon wide.
+    const radius = this.bunchSize * 1.1 * (3.6 * Math.sin(0.62) + 1);
+    let hidden = 0;
+    this.bunchCenters.forEach((center, i) => {
+      const depth = center.clone().sub(eye).dot(ahead) - radius;
+      if (this.popped.has(i) || depth <= 0 || depth >= targetDepth) return;
+      hidden = Math.max(hidden, (radius * targetDepth) / depth);
+    });
+    return hidden;
+  }
+
   private moveFlock(center: THREE.Vector3, heading: number, since: number): void {
     // They hold together until the rider hangs in front of them, then burst apart.
     const scatter = 1 + 1.6 * THREE.MathUtils.smoothstep(since, -0.15, 1.6);
@@ -133,13 +171,26 @@ export class Flyers {
     this.flock.instanceMatrix.needsUpdate = true;
   }
 
-  private moveHelicopter(center: THREE.Vector3, heading: number, since: number, camera: THREE.Vector3, dt: number): void {
+  private moveHelicopter({ center, heading, clear }: { center: THREE.Vector3; heading: number; clear: number }, since: number, camera: THREE.Vector3, dt: number): void {
     const { helicopter, engine } = this;
     helicopter.position.copy(center);
-    helicopter.position.x += heading * since * 27;
+    let yaw = -heading * Math.PI / 2;
+    let bank = 0.06 * Math.sin(this.clock.value * 0.9);
+    if (clear > 0) {
+      // Comes in from one side, rounds the balloons and leaves the way it came.
+      const swing = Math.hypot(1, since);
+      const vx = heading * 27 * (since / swing);
+      const vz = -12 / Math.cosh(since) ** 2;
+      helicopter.position.x += heading * (clear + 27 * (swing - 1));
+      helicopter.position.z -= 12 * Math.tanh(since);
+      yaw = Math.atan2(-vx, -vz);
+      bank -= (heading * 0.5) / swing ** 2;
+    } else {
+      helicopter.position.x += heading * since * 27;
+    }
     helicopter.position.y += Math.sin(this.clock.value * 1.1) * 0.8;
     // Nose down and leaning into its path.
-    helicopter.rotation.set(-0.16, -heading * Math.PI / 2, 0.06 * Math.sin(this.clock.value * 0.9), 'YXZ');
+    helicopter.rotation.set(-0.16, yaw, bank, 'YXZ');
     this.rotor.rotation.y += dt * 34;
     this.tailRotor.rotation.x += dt * 47;
     const distance = helicopter.position.distanceTo(camera);
@@ -148,8 +199,7 @@ export class Flyers {
   }
 
   private makeBunches(): THREE.InstancedMesh {
-    const { height } = this.city;
-    const size = THREE.MathUtils.clamp(height * 0.0032, 0.6, 1.9);
+    const size = this.bunchSize;
     // One balloon on its string. The origin is the knot where the strings of a bunch meet.
     const skin = new THREE.SphereGeometry(1, 20, 14);
     const p = skin.attributes.position!;
@@ -171,6 +221,7 @@ export class Flyers {
     BALLOONS.forEach((angle, n) => {
       // The rules burst a bunch at `angle`. It hangs just beyond, where the shoes meet it.
       const knot = this.onArc(angle, 0.5, 2 + size * 2).add(new THREE.Vector3(0, -size * 3.6, 0));
+      this.bunchCenters.push(knot.clone().setY(knot.y + size * 3.6));
       for (let i = 0; i < BUNCH; i++) {
         const around = (i / (BUNCH - 1)) * Math.PI * 2 + n;
         const spread = i === 0 ? 0 : 0.5 + this.random() * 0.12;

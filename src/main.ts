@@ -213,6 +213,8 @@ function say(key: keyof (typeof CITIES)[number]['lines'], seconds?: number): voi
   hud.caption(CITIES[cityIndex]!.lines[key], seconds);
 }
 
+const restingFov = () => (innerHeight > innerWidth ? 84 : 68);
+
 let flyby: Flyby | null = null;
 
 /** Sends birds or a helicopter to meet the rider at the next turn, one kind after the other. */
@@ -221,8 +223,11 @@ function sendFlyby(): void {
   const turn = ride.forecastTurn();
   if (!turn || Math.abs(turn.angle) < 0.6) return;
   const wanted: Flyby = flybys % 2 ? 'helicopter' : 'birds';
-  flyby = world.flyers.launch(wanted, turn) ?? world.flyers.launch('birds', turn);
-  if (flyby) flybys++;
+  // The view at the turn, where the swing has no speed to widen it.
+  const viewWidth = Math.tan(THREE.MathUtils.degToRad(restingFov() / 2)) * near.aspect;
+  flyby = world.flyers.launch(wanted, turn, viewWidth) ?? world.flyers.launch('birds', turn, viewWidth);
+  // A helicopter that did not fit gets the next turn.
+  if (flyby === wanted) flybys++;
 }
 
 function greetFlyby(): void {
@@ -369,7 +374,7 @@ function draw(angle: number, dt: number, seconds: number): void {
   );
   near.quaternion.multiply(tilt.setFromEuler(euler));
   near.scale.setScalar(1);
-  near.fov = (portrait ? 84 : 68) + (calm ? 0 : 13 * shownRush);
+  near.fov = restingFov() + (calm ? 0 : 13 * shownRush);
   far.fov = near.fov;
   far.position.copy(near.position);
   far.quaternion.copy(near.quaternion);
@@ -447,6 +452,8 @@ if (import.meta.env.DEV) {
       press,
       release,
       get ride() { return ride; },
+      get world() { return world; },
+      camera: near,
       info: renderer.info,
       still(angle: number, speed = 0, lean = 1) {
         renderer.setAnimationLoop(null);
