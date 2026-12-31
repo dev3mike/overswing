@@ -41,8 +41,8 @@ async function openCity(index: number): Promise<void> {
   const first = !view.world;
   screen = 'loading';
   hud.show('loading');
-  // Let the fade finish before the heavy work blocks the page.
-  if (!first) await new Promise((done) => setTimeout(done, 450));
+  // The heavy work blocks the page, so let the loading screen show first, and the old city fade out.
+  await new Promise((done) => requestAnimationFrame(() => setTimeout(done, first ? 0 : 450)));
 
   cityIndex = index;
   city = CITIES[index]!;
@@ -51,6 +51,8 @@ async function openCity(index: number): Promise<void> {
   hud.setCity(city);
   newRide();
   await view.compile();
+  // One frame behind the loading screen builds what is left, such as shadows.
+  view.draw(ride, ride.angle, 0, performance.now() / 1000, save.comfort);
   showTitle();
 }
 
@@ -348,7 +350,7 @@ function play(dt: number, now: number): void {
   }
 }
 
-void document.fonts.ready.then(() => openCity(nextCity(save.best)));
+void openCity(nextCity(save.best));
 view.setLoop(frame);
 
 if (import.meta.env.DEV) {

@@ -21,6 +21,25 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 section { transition: opacity 0.3s; }
 
+/* Loading. Only transforms move, so the swing keeps going while the page is busy. */
+
+#loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+#loading svg { width: 132px; overflow: visible; fill: none; stroke: var(--paper); stroke-width: 4; stroke-linecap: round; }
+#loading .seat { stroke: var(--yellow); stroke-width: 9; }
+#loading g { transform-origin: 60px 6px; animation: sway 1.1s ease-in-out infinite alternate; }
+#loading strong { margin-top: 22px; font-weight: 800; font-size: 52px; line-height: 1; }
+#loading p { margin-top: 8px; font-size: 20px; }
+@keyframes sway { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@media (prefers-reduced-motion: reduce) { #loading g { animation: none; } }
+
 button {
   font: inherit;
   color: inherit;
@@ -223,7 +242,8 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 
 /* One screen at a time */
 
-#title, #result, #paused, #gauge, #cue { opacity: 0; visibility: hidden; pointer-events: none; }
+#loading, #title, #result, #paused, #gauge, #cue { opacity: 0; visibility: hidden; pointer-events: none; }
+[data-screen='loading'] #loading,
 [data-screen='title'] #title,
 [data-screen='result'] #result,
 [data-screen='paused'] #paused,
@@ -232,6 +252,7 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 [data-screen='finale'] #gauge { opacity: 1; visibility: visible; }
 [data-screen='result'] #result, [data-screen='paused'] #paused { pointer-events: auto; }
 [data-screen='title'] #title button { pointer-events: auto; }
+[data-screen='loading'] #tools { visibility: hidden; }
 [data-screen='result'] #caption, [data-screen='paused'] #caption { opacity: 0; }
 
 @media (max-width: 480px) {

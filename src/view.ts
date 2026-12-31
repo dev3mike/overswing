@@ -46,6 +46,8 @@ export class View {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
+    // Checking each shader for errors makes the browser wait for it, which takes seconds on a phone's first visit.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
 
     this.pipeline = new Pipeline(this.renderer, small ? 2 : 4);
     this.pipeline.riderScene.add(this.rider.pivot);
@@ -98,11 +100,8 @@ export class View {
   }
 
   /** Prepares all shaders, so the first frames do not stutter. */
-  async compile(): Promise<void> {
-    await Promise.all([
-      this.renderer.compileAsync(this.world.scene, this.far),
-      this.renderer.compileAsync(this.pipeline.riderScene, this.near),
-    ]);
+  compile(): Promise<void> {
+    return this.pipeline.compile(this.world.scene, this.far, this.near);
   }
 
   /** Back to the start of a ride. */

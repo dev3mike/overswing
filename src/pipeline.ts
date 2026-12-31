@@ -125,6 +125,30 @@ export class Pipeline {
     this.hasLast = false;
   }
 
+  /** Prepares every shader a frame needs, all at once and without blocking the page. */
+  async compile(world: THREE.Scene, far: THREE.PerspectiveCamera, near: THREE.PerspectiveCamera): Promise<void> {
+    const { renderer, bloom } = this;
+    const passes = new THREE.Scene();
+    // The real passes draw a shape without normals, and that too makes a different shader.
+    const quad = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');
+    for (const material of [this.copy.material, bloom.materialHighPassFilter, ...bloom.separableBlurMaterials, bloom.compositeMaterial, bloom.blendMaterial]) {
+      passes.add(new THREE.Mesh(quad, material));
+    }
+    const last = new THREE.Mesh(quad, this.finish.material);
+
+    // three.js builds a different shader for each kind of target, so compile with the one that will be drawn to.
+    const compile = (target: THREE.WebGLRenderTarget | null, scene: THREE.Object3D, camera: THREE.Camera) => {
+      renderer.setRenderTarget(target);
+      return renderer.compileAsync(scene, camera);
+    };
+    await Promise.all([
+      compile(this.world, world, far),
+      compile(this.full, this.riderScene, near),
+      compile(this.flat, passes, near),
+      compile(null, last, near),
+    ]);
+  }
+
   /** Call after the camera jumps, so the jump is not blurred. */
   cut(): void {
     this.hasLast = false;
