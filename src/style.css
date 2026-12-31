@@ -183,6 +183,11 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 #cities button:disabled { opacity: 0.6; cursor: default; }
 #cities button:disabled small { color: inherit; }
 #start-hint { font-weight: 800; font-size: 32px; line-height: 1.1; color: var(--yellow); }
+#start-hint .by-touch { display: none; }
+@media (pointer: coarse) {
+  #start-hint .by-mouse { display: none; }
+  #start-hint .by-touch { display: inline; }
+}
 #how { margin-top: 4px; font-size: 18px; }
 
 /* Result and pause */

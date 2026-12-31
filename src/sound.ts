@@ -42,7 +42,12 @@ export class Sound {
 
   constructor(private city: City) {}
 
-  /** Browsers only allow sound after a press, so this is called from one. */
+  /** The time to play a single sound at, or null while sound is blocked, so blocked sounds do not pile up. */
+  private get now(): number | null {
+    return this.context?.state === 'running' ? this.context.currentTime : null;
+  }
+
+  /** Browsers only allow sound from a press: the way down for a mouse, the way up for a finger. Call it on both. */
   unlock(): void {
     if (this.context) {
       void this.context.resume();
@@ -208,8 +213,8 @@ export class Sound {
 
   /** Notes climb the scale with the streak. */
   judged(judgement: Judgement, streak: number): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     if (judgement === 'perfect') {
       const d = Math.min(streak, 9);
       const bell: Tone = { type: 'triangle', volume: 0.32, cutoff: 7000, attack: 0.003, echo: true, out: this.master };
@@ -225,8 +230,8 @@ export class Sound {
 
   /** The chains at a turn. `high` runs from 0 to 1. */
   creak(high: number): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     for (let i = 0; i < 4; i++) {
       const at = now + i * 0.055 + Math.random() * 0.03;
       this.hiss(at, 0.05, 2300 + Math.random() * 1900, 0.12 + 0.14 * high, this.master);
@@ -241,32 +246,32 @@ export class Sound {
   }
 
   pop(): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     for (let i = 0; i < 4; i++) this.hiss(now + i * 0.045, 0.07, 1500 + i * 500, 0.75, this.master);
     this.tone(this.note(this.stepIndex % 5, 3), now, 0.35, { type: 'triangle', volume: 0.16, cutoff: 8000, attack: 0.003, echo: true, out: this.master });
   }
 
   /** Falls when a shoe is lost and rises when it comes back. */
   shoe(back: boolean): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     const osc = this.tone(back ? 260 : 620, now, 0.28, { type: 'sine', volume: 0.5, cutoff: 5000, out: this.master });
     osc.frequency.exponentialRampToValueAtTime(back ? 820 : 170, now + 0.2);
     if (back) this.hiss(now + 1, 0.07, 900, 0.7, this.master);
   }
 
   over(): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     const chord: Tone = { type: 'sawtooth', volume: 0.11, cutoff: 3200, attack: 0.05, echo: true, out: this.master };
     [0, 2, 4, 5, 7].forEach((d, i) => this.tone(this.note(d, 1), now + i * 0.06, 3.4, chord));
     this.hiss(now, 2.6, 6000, 0.3, this.master);
   }
 
   failed(): void {
-    if (!this.context) return;
-    const now = this.context.currentTime;
+    const now = this.now;
+    if (now === null) return;
     const sigh: Tone = { type: 'triangle', volume: 0.3, cutoff: 1800, attack: 0.01, echo: true, out: this.master };
     [4, 2, 1, 0].forEach((d, i) => this.tone(this.note(d, 1), now + i * 0.24, 0.5, sigh));
   }

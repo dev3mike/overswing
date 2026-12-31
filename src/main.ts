@@ -143,13 +143,24 @@ function press(): void {
 }
 
 function release(): void {
-  if (screen === 'riding') ride.setHeld(false);
+  if (screen !== 'riding') return;
+  sound.unlock();
+  ride.setHeld(false);
 }
 
 const stage = $('#stage');
+const onControl = (event: Event) => (event.target as Element).closest('button, a') !== null;
 stage.addEventListener('pointerdown', (event) => {
-  if ((event.target as Element).closest('button, a') || event.button !== 0) return;
+  if (onControl(event) || event.button !== 0) return;
+  // A finger starts the ride on its way up, below.
+  if (screen === 'title' && event.pointerType === 'touch') return;
   press();
+});
+// iPhones allow sound after a short tap but never after a long hold, so a touch ride starts with a tap.
+stage.addEventListener('pointerup', (event) => {
+  if (screen !== 'title' || event.pointerType !== 'touch' || onControl(event)) return;
+  sound.unlock();
+  rideAgain();
 });
 stage.addEventListener('contextmenu', (event) => event.preventDefault());
 addEventListener('pointerup', release);
