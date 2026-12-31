@@ -157,7 +157,7 @@ void main() {
     float light = clamp(0.62 + 0.9 * (d - towardSun) + 0.35 * pow(toSun, 3.0), 0.0, 1.0);
     light *= 1.0 - 0.35 * d;
     vec3 puff = mix(cloudShade, cloudLit, light) + hazeGlow * pow(toSun, 9.0) * (1.0 - d) * 0.9;
-    color = mix(color, puff, d * 0.93 * smoothstep(0.01, 0.16, dir.y));
+    color = mix(color, puff, d * mix(0.93, 1.0, smoothstep(0.6, 0.72, cover)) * smoothstep(0.01, 0.16, dir.y));
   }
 
   color = mix(hazeIn(dir), color, 1.0 - exp(-h * 9.0));

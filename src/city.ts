@@ -4,6 +4,7 @@ import { bakeSky, inAir, setAir, sunDirection } from './atmosphere';
 import type { City } from './cities';
 import { buildLandmark, empireBlocks, FOOTPRINT, type Block } from './landmarks';
 import { seeded } from './random';
+import { Weather } from './weather';
 
 /** Half the width of the park strip the swing flies along. Nothing tall may stand inside it. */
 const PARK = 48;
@@ -35,6 +36,8 @@ export class World {
   readonly scene = new THREE.Scene();
   readonly sky: THREE.WebGLRenderTarget;
   readonly environment: THREE.WebGLRenderTarget;
+  /** Falls around the rider, so it is drawn with the rider and not with the city. */
+  readonly weather: Weather | null = null;
   private random: () => number;
 
   constructor(
@@ -42,6 +45,7 @@ export class World {
     readonly city: City,
     private readonly detail: Detail,
   ) {
+    if (city.weather) this.weather = new Weather(city.weather, Math.round(2600 * detail.crowd), city.sky.night);
     this.random = seeded(city.id.length * 7919 + city.height);
     setAir(city);
     this.sky = bakeSky(renderer, city, detail.skyWidth);
@@ -75,8 +79,15 @@ export class World {
       (object.material as THREE.Material).dispose();
       if (object instanceof THREE.InstancedMesh) object.dispose();
     });
+    this.weather?.dispose();
     this.sky.dispose();
     this.environment.dispose();
+  }
+
+  /** Whether something this far from the middle would stand in the river. */
+  private inWater(x: number, margin = 0): boolean {
+    const { water } = this.city;
+    return !!water && x * water.side > water.from - margin && x * water.side < water.to + margin;
   }
 
   private addSun(): void {
@@ -95,7 +106,7 @@ export class World {
   }
 
   private addGround(): void {
-    const { ground, blocks, buildings, landmark } = this.city;
+    const { ground, blocks, buildings, landmark, water, weather } = this.city;
     const foot = FOOTPRINT[landmark];
     const material = inAir(new THREE.MeshStandardMaterial({ roughness: 0.92 }), 'ground', {
       uniforms: {
@@ -108,10 +119,14 @@ export class World {
         block: { value: new THREE.Vector3(blocks.x, blocks.z, blocks.road) },
         plaza: { value: new THREE.Vector3(foot[0] + 14, foot[1] + 14, this.landmarkZ) },
         cityRadius: { value: this.detail.cityRadius },
+        shores: { value: new THREE.Vector3(water?.side ?? 1, water?.from ?? 1e6, water?.to ?? 1e6) },
+        waterColor: { value: new THREE.Color(water?.color ?? '#000000') },
+        wet: { value: weather === 'rain' ? 1 : 0 },
       },
       fragmentHead: `${NOISE}
-        uniform vec3 roadColor, pavement, grass, pathColor, roofA, roofB, block, plaza;
-        uniform float cityRadius;`,
+        uniform vec3 roadColor, pavement, grass, pathColor, roofA, roofB, block, plaza, shores, waterColor;
+        uniform float cityRadius, wet;
+        float river;`,
       color: /* glsl */ `
         vec2 g = vWorld.xz;
         float soft = max(fwidth(g.x) + fwidth(g.y), 0.02);
@@ -147,13 +162,22 @@ export class World {
         }
         vec2 fromTower = abs(vec2(g.x, g.y - plaza.z)) - plaza.xy;
         base = mix(base, pavement * (0.7 + 0.3 * step(0.06, min(fract(g.x / 4.0), fract(g.y / 4.0)))), step(max(fromTower.x, fromTower.y), 0.0));
+        float fromBank = min(g.x * shores.x - shores.y, shores.z - g.x * shores.x);
+        river = smoothstep(-soft, soft, fromBank);
+        float ripple = valueNoise(g * vec2(0.09, 0.05) + time * 0.15) * 0.6 + valueNoise(g * vec2(0.5, 0.3) - time * 0.4) * 0.4;
+        base = mix(base, vec3(0.42, 0.41, 0.4), smoothstep(-7.0 - soft, -7.0 + soft, fromBank));
+        base = mix(base * mix(1.0, 0.68, wet), waterColor * (0.7 + 0.6 * ripple), river);
         diffuseColor.rgb = base;`,
+      roughness: /* glsl */ `
+        roughnessFactor = mix(roughnessFactor, 0.42 + 0.3 * valueNoise(vWorld.xz * 0.12), wet);
+        roughnessFactor = mix(roughnessFactor, 0.16, river);`,
       emissive: /* glsl */ `
         if (night > 0.5) {
           float street = block.z * 0.72;
           float edge = abs(g.x) - ${PARK.toFixed(1)};
           float isRoad = edge < 0.0 ? 0.0 : max(step(mod(edge, block.x), block.z), step(mod(g.y, block.y), street));
           vec2 lamp = vec2(mod(edge, block.x) - block.z * 0.5, mod(g.y, 34.0) - 17.0);
+          isRoad *= 1.0 - river;
           float pool = isRoad * (0.18 + 0.5 * exp(-dot(lamp, lamp) * 0.012));
           float walkLight = exp(-pow(length(vec2(abs(g.x) - 6.0, mod(g.y, 26.0) - 13.0)) * 0.2, 2.0)) * step(edge, 0.0);
           totalEmissiveRadiance += vec3(1.0, 0.56, 0.26) * (pool * 0.34 + walkLight * 0.42);
@@ -204,7 +228,7 @@ export class World {
         const cz = z + (random() - 0.5) * (d * top - cd - 2);
         clutter.push({ x: cx, y: roof, z: cz, w: cw, h: 1.2 + random() * 3, d: cd });
       }
-      if (city.landmark === 'empire' && random() < 0.4) {
+      if (style.waterTanks && random() < 0.4) {
         const cx = x + (random() - 0.5) * w * top * 0.5;
         tanks.push({ x: cx, y: roof, z: z + (random() - 0.5) * d * top * 0.5, w: 3.6, h: 6.5, d: 3.6 });
       }
@@ -227,14 +251,14 @@ export class World {
           const nz = far ? Math.ceil(blocks.lots[1] / 2) : blocks.lots[1];
           for (let a = 0; a < nx; a++) {
             for (let b = 0; b < nz; b++) {
-              // Paris blocks are rings around a courtyard.
-              if (city.landmark === 'eiffel' && a === 1 && b === 1) continue;
+              if (style.courtyard && a === 1 && b === 1 && !far) continue;
               const lotW = (w - 5) / nx;
               const lotD = (d - 5) / nz;
               const x = side * (left + 2.5 + lotW * (a + 0.5));
               const z = near + 2.5 + lotD * (b + 0.5);
               if (Math.abs(x) - lotW / 2 < foot[0] + 14 && Math.abs(z - this.landmarkZ) - lotD / 2 < foot[1] + 14) continue;
-              const gap = city.landmark === 'eiffel' ? 0.2 : 1 + random() * 3;
+              if (this.inWater(x, lotW / 2 + 9)) continue;
+              const gap = style.courtyard ? 0.2 : 1 + random() * 3;
               place(x, z, lotW - gap, lotD - gap, distance);
             }
           }
@@ -257,7 +281,7 @@ export class World {
         roofA: { value: new THREE.Color(style.roofs[0]) },
         roofB: { value: new THREE.Color(style.roofs[1]) },
         roofC: { value: new THREE.Color(style.roofs[2]) },
-        mansard: { value: city.landmark === 'eiffel' ? 5.5 : 0 },
+        mansard: { value: style.mansard ?? 0 },
       },
       vertexHead: 'attribute float seed; varying float vSeed; varying vec3 vMetres; varying vec3 vSize; varying vec3 vFace;',
       vertexBody: /* glsl */ `
@@ -343,13 +367,13 @@ export class World {
   private addTrees(): void {
     const { city, random } = this;
     const count = Math.round(city.trees.count * this.detail.crowd);
-    const geometry = city.trees.palms ? palmGeometry() : treeGeometry(random);
-    const material = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'tree', {
+    const geometry = { leafy: () => treeGeometry(random), palm: palmGeometry, spruce: spruceGeometry }[city.trees.kind]();
+    const material = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), `tree-${city.trees.kind}`, {
       fragmentHead: NOISE,
       color: /* glsl */ `
         vec3 leafAt = vWorld * 5.0;
         float leaves = (valueNoise(leafAt.xy + leafAt.z) + valueNoise(leafAt.zy * 1.1 - leafAt.x)) * 0.5;
-        ${city.trees.palms ? '' : `
+        ${city.trees.kind !== 'leafy' ? '' : `
         // Thin out the crown where it is seen edge-on, so its outline is leafy instead of round.
         float facing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
         if (vWorld.y > 3.4 && leaves > 0.3 + facing * 0.95) discard;`}
@@ -381,7 +405,7 @@ export class World {
   private addCars(): void {
     const { city, random } = this;
     const count = Math.round(1500 * this.detail.crowd);
-    const range = Math.min(this.detail.cityRadius * 1.6, city.height * 4);
+    const range = Math.min(this.detail.cityRadius * 1.6, Math.max(city.height * 4, 2200));
     const geometry = mergeGeometries([
       new THREE.BoxGeometry(1.9, 0.8, 4.6).translate(0, 0.75, 0),
       new THREE.BoxGeometry(1.6, 0.65, 2.4).translate(0, 1.45, 0.2),
@@ -404,9 +428,11 @@ export class World {
     const paints = ['#e8b21c', '#e8b21c', '#d9d9d6', '#1c1d20', '#7d8288', '#8c1f1a', '#29435f'].map((c) => new THREE.Color(c));
     const { x: pitch, road } = city.blocks;
     for (let i = 0; i < count; i++) {
-      const avenue = Math.floor(random() ** 1.7 * 7);
       const lane = Math.floor(random() * 4);
-      const side = random() < 0.5 ? -1 : 1;
+      let side = random() < 0.5 ? -1 : 1;
+      let avenue = Math.floor(random() ** 1.7 * 7);
+      // Avenues that would be under water send their traffic to the other bank.
+      if (this.inWater(side * (PARK + avenue * pitch + road / 2), road)) side = -side;
       const away = lane < 2;
       matrix.makeRotationY(away ? 0 : Math.PI);
       matrix.setPosition(side * (PARK + avenue * pitch + (road * (lane + 0.5)) / 4), 0, 0);
@@ -504,6 +530,18 @@ function treeGeometry(random: () => number): THREE.BufferGeometry {
     crowns.push(crown(Math.cos(a) * 1.5, 5 + random() * 1.1, Math.sin(a) * 1.5, 1.65 + random() * 0.4));
   }
   return mergeGeometries([trunk, ...crowns]);
+}
+
+function spruceGeometry(): THREE.BufferGeometry {
+  const parts = [paint(new THREE.CylinderGeometry(0.14, 0.24, 1.8, 6).translate(0, 0.9, 0), () => [0.7, 0.45, 0.35])];
+  for (let i = 0; i < 5; i++) {
+    const r = 2.3 - i * 0.42;
+    const y = 1.3 + i * 1.35;
+    // Snow lies on the outer edge of each layer of branches.
+    const cone = new THREE.ConeGeometry(r, 2.3, 11, 3).translate(0, y + 1.15, 0);
+    parts.push(paint(cone, (py) => (py < y + 0.9 ? [3.2, 2.7, 3.2] : [0.75, 0.85, 0.8])));
+  }
+  return mergeGeometries(parts);
 }
 
 function palmGeometry(): THREE.BufferGeometry {

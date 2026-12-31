@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { air, sunDirection } from './atmosphere';
 import { CITIES } from './cities';
 import { SEAT_HEIGHT, World, type Detail } from './city';
-import { Hud, isOpen } from './hud';
+import { Hud } from './hud';
 import { Pipeline } from './pipeline';
+import { clearsNeeded, nextCity } from './progress';
 import { Rider } from './rider';
 import { K, Ride, STEP, stars, type RideEvent } from './rules';
 import { load, store } from './save';
@@ -40,7 +41,9 @@ sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.1, far: 8 });
 sun.shadow.normalBias = 0.006;
 sun.shadow.radius = 3;
-pipeline.riderScene.add(sun, sun.target);
+/** Street and window light from below, which is most of what lights a person in a city at night. */
+const cityGlow = new THREE.HemisphereLight('#ffe9d2', '#ffb878', 0);
+pipeline.riderScene.add(sun, sun.target, cityGlow);
 
 const hud = new Hud();
 const sound = new Sound(CITIES[0]!);
@@ -61,17 +64,20 @@ async function openCity(index: number): Promise<void> {
   hud.show('loading');
   // Let the fade finish before the heavy work blocks the page.
   if (world) await new Promise((done) => setTimeout(done, 450));
+  if (world?.weather) pipeline.riderScene.remove(world.weather.mesh);
   world?.dispose();
 
   cityIndex = index;
   const city = CITIES[index]!;
   world = new World(renderer, city, detail);
+  if (world.weather) pipeline.riderScene.add(world.weather.mesh);
   rider.setChain(city.height, SEAT_HEIGHT);
   const night = city.sky.night;
   sun.color.set(city.sun.color);
   sun.intensity = city.sun.intensity * (night ? 1.8 : 0.85);
   pipeline.riderScene.environment = world.environment.texture;
-  pipeline.riderScene.environmentIntensity = city.ambient * (night ? 3.2 : 1.05);
+  pipeline.riderScene.environmentIntensity = city.ambient * (night ? 1.1 : 1.05);
+  cityGlow.intensity = night ? 1.1 : 0;
   pipeline.exposure = city.exposure;
   sound.setCity(city);
   hud.setCity(city);
@@ -274,7 +280,7 @@ function finish(): void {
       ['Highest', save.metric ? `${Math.round(top)} m` : `${Math.round(top * 3.28084).toLocaleString('en-US')} ft`],
       ['Best streak', String(ride.bestStreak)],
     ],
-    next: won && cityIndex + 1 < CITIES.length ? `Fly to ${CITIES[cityIndex + 1]!.name}` : null,
+    next: won && clearsNeeded(save.best, cityIndex + 1) === 0 ? `Fly to ${CITIES[cityIndex + 1]!.name}` : null,
   });
 }
 
@@ -343,6 +349,7 @@ function draw(angle: number, dt: number, seconds: number): void {
   sun.target.position.copy(near.position).addScaledVector(new THREE.Vector3(0, -0.45, -0.55).applyQuaternion(rider.pivot.quaternion), 1);
   sun.position.copy(sun.target.position).addScaledVector(sunDirection(city.sun.azimuth, city.sun.lightElevation), 4);
 
+  world.weather?.update(near.position, dt);
   air.time.value = seconds;
   pipeline.shutter = calm ? 0 : 0.9;
   pipeline.rush = calm ? 0 : shownRush;
@@ -393,8 +400,7 @@ function amplitude(): number {
   return c <= -1 ? Math.PI : Math.acos(c);
 }
 
-const wanted = CITIES.findLastIndex((_, i) => isOpen(save, i));
-void document.fonts.ready.then(() => openCity(wanted));
+void document.fonts.ready.then(() => openCity(nextCity(save.best)));
 renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {

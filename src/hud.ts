@@ -1,5 +1,6 @@
 import { CITIES, type City } from './cities';
 import type { Judgement, Ride } from './rules';
+import { clearsNeeded } from './progress';
 import type { Save } from './save';
 
 export type Screen = 'loading' | 'title' | 'riding' | 'finale' | 'result' | 'paused';
@@ -7,6 +8,11 @@ export type Screen = 'loading' | 'title' | 'riding' | 'finale' | 'result' | 'pau
 /** Tower outlines, 60 wide and 200 tall, base at y = 200. */
 const OUTLINES: Record<City['landmark'], string> = {
   empire: 'M2 200V176H10V160H16V72H21V56H24V48H27V36H29V4H31V36H33V48H36V56H39V72H44V160H50V176H58V200Z',
+  cityhall: 'M18 200L20 46H18V42H22V26H20V23H25L28 14H29V4H31V14H32L35 23H40V26H38V42H42V46H40L42 200Z',
+  karla: 'M12 200V122Q14 104 20 92T18 66V4H42V66Q40 80 46 94T48 122V200Z',
+  shard: 'M6 200L26 20L28 26L30 4L32 16L34 12L54 200Z',
+  fernseh: 'M18 200L25 176L27.5 98A10.5 10.5 0 0 1 24 78A10.5 10.5 0 0 1 28 73V60H29V4H31V60H32V73A10.5 10.5 0 0 1 36 78A10.5 10.5 0 0 1 32.500 98L35 176L42 200Z',
+  pearl: 'M4 200L22 172A12 12 0 0 1 22 148H23V94A11 11 0 0 1 26 73V58A4 4 0 0 1 28 51V32H29V4H31V32H32V51A4 4 0 0 1 34 58V73A11 11 0 0 1 37 94V148H38A12 12 0 0 1 38 172L56 200H48L36 176V200H24V176L12 200Z',
   eiffel: 'M2 200Q18 168 22 132H20V126H23Q27 90 28 38H26V32H29V4H31V32H34V38H32Q33 90 37 126H40V132H38Q42 168 58 200H45Q42 176 30 174Q18 176 15 200Z',
   tokyo: 'M4 200Q20 160 24 114H20V104H25L27 52H25V46H28L29 4H31L32 46H35V52H33L35 104H40V114H36Q40 160 56 200H44Q38 172 30 170Q22 172 16 200Z',
   burj: 'M8 200V172H12V146H16V122H19V98H22V76H25V54H27V36H29V4H31V36H33V60H35V84H38V108H41V134H45V158H49V182H53V200Z',
@@ -58,11 +64,11 @@ export class Hud {
       ...CITIES.map((city, i) => {
         const button = document.createElement('button');
         const best = save.best[city.id];
-        const open = isOpen(save, i);
-        button.disabled = !open;
+        const needed = clearsNeeded(save.best, i);
+        button.disabled = needed > 0;
         if (city === this.city) button.setAttribute('aria-current', 'true');
         const note = document.createElement('small');
-        note.textContent = best ? `${'★'.repeat(best.stars)}${'☆'.repeat(3 - best.stars)}` : open ? 'New' : `Clear ${CITIES[i - 1]!.name}`;
+        note.textContent = best ? `${'★'.repeat(best.stars)}${'☆'.repeat(3 - best.stars)}` : needed ? `Clear ${needed} more` : 'New';
         if (best) note.setAttribute('aria-label', `${best.stars} of 3 stars`);
         button.append(city.name, note);
         button.addEventListener('click', () => choose(i));
@@ -148,8 +154,4 @@ export class Hud {
     this.show('result');
     (options.next === null ? $('#again') : next).focus({ preventScroll: true });
   }
-}
-
-export function isOpen(save: Save, index: number): boolean {
-  return index === 0 || save.best[CITIES[index - 1]!.id] !== undefined;
 }

@@ -149,13 +149,21 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
   background: linear-gradient(transparent, rgb(20 21 26 / 0.82));
   pointer-events: none;
 }
+#stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 110px;
+  background: linear-gradient(rgb(20 21 26 / 0.42), transparent);
+  pointer-events: none;
+}
 #title h1 { font-weight: 800; font-size: 30px; line-height: 1; text-shadow: 0 1px 10px rgb(20 21 26 / 0.5); }
 #place { position: relative; text-align: center; }
 #city-name { font-weight: 800; font-size: clamp(64px, 17vmin, 164px); line-height: 1; letter-spacing: -0.015em; }
 #city-tower { margin-top: 4px; font-size: 22px; }
-#cities { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 20px 0; }
+#cities { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 600px; margin: 20px auto; }
 #cities button {
-  min-width: 96px;
+  min-width: 88px;
   min-height: 48px;
   padding: 6px 14px 7px;
   border-radius: 8px;
@@ -216,7 +224,8 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 [data-screen='result'] #caption, [data-screen='paused'] #caption { opacity: 0; }
 
 @media (max-width: 480px) {
-  #cities { display: grid; grid-template-columns: repeat(2, minmax(0, 150px)); }
+  #cities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #cities button { min-width: 0; padding: 5px 4px 6px; }
 }
 
 @media (orientation: landscape) {
@@ -226,7 +235,7 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 @media (max-height: 560px) {
   #gauge { top: 16vh; height: 52vh; }
   #how { display: none; }
-  #cities { margin: 10px 0; }
+  #cities { max-width: none; margin: 10px auto; }
   #cue { width: 220px; }
   #cue-word { font-size: 22px; min-width: 100px; }
   #verdict { bottom: 112px; }

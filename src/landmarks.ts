@@ -173,6 +173,155 @@ function tokyoTower(z: number): THREE.Mesh {
   );
 }
 
+/** Glass with a pale line at every floor. */
+function glassMaterial(key: string, floor: number, roughness = 0.22): THREE.MeshStandardMaterial {
+  return inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0.5 }), key, {
+    color: /* glsl */ `
+      float level = vWorld.y / ${floor.toFixed(2)};
+      float band = mix(smoothstep(0.62, 0.7, fract(level)), 0.35, clamp(fwidth(level) * 2.0, 0.0, 1.0));
+      diffuseColor.rgb *= mix(0.68, 1.15, band);`,
+  });
+}
+
+function drum(y: number, h: number, top: number, bottom: number, z: number, color: string, sides = 20, x = 0) {
+  return tint(new THREE.CylinderGeometry(top, bottom, h, sides).translate(x, y + h / 2, z), new THREE.Color(color));
+}
+
+function ball(y: number, r: number, z: number, color: string, x = 0) {
+  return tint(new THREE.SphereGeometry(r, 32, 20).translate(x, y, z), new THREE.Color(color));
+}
+
+function cityHall(z: number): THREE.Mesh {
+  const brick = new THREE.Color('#9a4a35');
+  const copper = '#7fb09a';
+  const gold = '#f3c04a';
+  const parts = [
+    // The tower leans in slightly, as the real one does.
+    tint(new THREE.CylinderGeometry(9.2, 11.2, 82, 4).rotateY(Math.PI / 4).translate(0, 41, z), brick),
+    box(0, 82, z, 14.6, 1.6, 14.6, new THREE.Color(copper)),
+    box(0, 92.5, z, 9.5, 1.2, 9.5, new THREE.Color(copper)),
+    drum(93.7, 4.5, 2.6, 4.2, z, copper, 8),
+    drum(98.2, 3.6, 0.5, 1.7, z, copper, 8),
+    drum(101.8, 4.2, 0.16, 0.2, z, gold, 8),
+  ];
+  for (const x of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (x || dz) parts.push(box(x * 3.9, 83.6, z + dz * 3.9, 1.1, 9, 1.1, new THREE.Color(copper)));
+  for (const x of [-1.2, 0, 1.2]) parts.push(tint(new THREE.TorusGeometry(0.5, 0.18, 6, 14).rotateX(Math.PI / 2).translate(x, 104 + (x ? 0 : 0.9), z), new THREE.Color(gold)));
+  // The halls behind it, around a courtyard.
+  for (const [x, dz, w, d] of [[-36, 6, 62, 14], [-36, -34, 62, 14], [-60, -14, 14, 40], [-8, -20, 14, 28]] as const) {
+    parts.push(box(x, 0, z + dz, w, 21, d, brick), box(x, 21, z + dz, w + 1, 2.4, d + 1, new THREE.Color('#dfe6ee')));
+  }
+  return merged(
+    parts,
+    inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 'brick', {
+      color: /* glsl */ `
+        if (diffuseColor.r > diffuseColor.g * 2.2) {
+          vec2 slot = vec2((vWorld.x + vWorld.z) / 3.4, vWorld.y / 6.5);
+          vec2 soft = fwidth(slot);
+          vec2 f = abs(fract(slot) - 0.5);
+          float opening = smoothstep(0.13 + soft.x, 0.13, f.x) * smoothstep(0.3 + soft.y, 0.3, f.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.07), opening * 0.85 * (1.0 - smoothstep(0.3, 0.8, soft.x)));
+        }`,
+    }),
+  );
+}
+
+function karlatornet(z: number, shore: number): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [];
+  const floors = 74;
+  const h = 246 / floors;
+  for (let i = 0; i < floors; i++) {
+    const t = i / floors;
+    // Straight, then a quarter turn through the middle, then straight again.
+    const turn = THREE.MathUtils.smoothstep(t, 0.36, 0.62) * (Math.PI / 2);
+    const size = 31 - 3.5 * t;
+    const slab = new THREE.BoxGeometry(size, h, size).rotateY(turn).translate(0, (i + 0.5) * h, z);
+    parts.push(tint(slab, new THREE.Color(i % 2 ? '#b9c6cf' : '#a5b4bf')));
+  }
+  parts.push(box(24, 0, z + 6, 34, 24, 40, new THREE.Color('#93a3ae')));
+  const mesh = merged(parts, glassMaterial('glass-karla', h));
+
+  // Shipyard cranes on the quay.
+  const orange = new THREE.Color('#e8602a');
+  const crane: THREE.BufferGeometry[] = [];
+  for (const [cz, size] of [[-40, 1], [-190, 0.72], [130, 0.6]] as const) {
+    const x = -shore - 22;
+    const top = 84 * size;
+    const point = (dx: number, y: number, dz: number) => new THREE.Vector3(x + dx * size, y, cz + dz * size);
+    for (const end of [-34, 34]) {
+      for (const foot of [-9, 9]) crane.push(beam(point(end, 0, foot), point(end, top, foot * 0.35), 3.2 * size, orange));
+      crane.push(beam(point(end, top * 0.45, -6), point(end, top * 0.45, 6), 2 * size, orange));
+    }
+    for (const rail of [-3.5, 3.5]) crane.push(beam(point(-58, top, rail), point(50, top, rail), 4.5 * size, orange));
+    crane.push(box(x - 8, top - 7 * size, cz, 8 * size, 6 * size, 8 * size, new THREE.Color('#e9e4d8')));
+  }
+  mesh.add(merged(crane, inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'metal')));
+  return mesh;
+}
+
+function shard(z: number): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [];
+  // Overlapping slivers of glass that lean in and never quite meet.
+  const slivers: [number, number, number, number][] = [
+    [0, 310, 33, 6], [0.9, 298, 34, 5], [1.7, 288, 33, 7], [2.6, 302, 34, 5], [3.5, 282, 33, 6], [4.4, 294, 34, 5], [5.3, 278, 33, 6],
+  ];
+  slivers.forEach(([angle, top, reach], i) => {
+    const wide = 15;
+    const sliver = new THREE.BoxGeometry(wide * 2, top, 3, 1, 1, 1).translate(0, top / 2, 0);
+    const position = sliver.attributes.position!;
+    for (let j = 0; j < position.count; j++) {
+      const up = position.getY(j) / top;
+      position.setXYZ(j, position.getX(j) * (1 - up * 0.86), position.getY(j), position.getZ(j) + reach * (1 - up) * 0.9 + 1.4);
+    }
+    sliver.computeVertexNormals();
+    parts.push(tint(sliver.rotateY(angle).translate(0, 0, z), new THREE.Color(i % 2 ? '#a9c0cc' : '#c0d2da')));
+  });
+  parts.push(drum(0, 286, 2.5, 30, z, '#7f98a6', 8));
+  return merged(parts, glassMaterial('glass-shard', 3.9, 0.14));
+}
+
+function fernsehturm(z: number): THREE.Mesh {
+  const concrete = '#c9c4ba';
+  const steel = '#d3d9de';
+  const parts = [
+    drum(0, 24, 9.5, 17, z, concrete, 28),
+    drum(24, 176, 4.6, 9.5, z, concrete, 28),
+    ball(216, 16, z, steel),
+    drum(230, 18, 3.4, 5.4, z, concrete),
+    drum(213.5, 5, 16.35, 16.35, z, '#39434c', 40),
+    drum(248, 5, 4.6, 4.6, z, steel),
+  ];
+  for (let i = 0; i < 9; i++) {
+    const r = THREE.MathUtils.lerp(2.5, 0.5, i / 8);
+    parts.push(drum(253 + i * 12.8, 12.8, r * 0.92, r, z, i % 2 ? '#f1ece2' : '#d6342a', 10));
+  }
+  return merged(parts, inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.3 }), 'metal'));
+}
+
+function orientalPearl(z: number): THREE.Mesh {
+  const pink = '#ff3f8e';
+  const violet = '#8a6bff';
+  const parts = [ball(93, 25, z, pink), ball(272, 22.5, z, pink), ball(342, 7.5, z, pink)];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    const [x, dz] = [Math.cos(a) * 11, Math.sin(a) * 11];
+    parts.push(drum(0, 270, 4.5, 4.5, z + dz, violet, 16, x));
+    parts.push(beam(new THREE.Vector3(Math.cos(a) * 56, 0, z + Math.sin(a) * 56), new THREE.Vector3(x, 88, z + dz), 7, new THREE.Color(violet)));
+    for (let j = 0; j < 2; j++) parts.push(ball(148 + j * 44 + i * 12, 6.2, z + dz, pink, x));
+  }
+  parts.push(drum(290, 50, 3, 5, z, violet), drum(348, 46, 1.6, 2.6, z, '#e8dcff'), drum(394, 74, 0.35, 1.5, z, '#ffb0d4', 8));
+  return merged(
+    parts,
+    inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), 'pearl', {
+      emissive: /* glsl */ `
+        // Rows of lights that climb the tower.
+        float row = vWorld.y / 5.0;
+        float wave = 0.65 + 0.5 * sin(row * 0.7 - time * 2.4);
+        float line = mix(smoothstep(0.35, 0.5, abs(fract(row) - 0.5)), 0.3, clamp(fwidth(row) * 2.0, 0.0, 1.0));
+        totalEmissiveRadiance += diffuseColor.rgb * (0.55 + 1.5 * line * wave);`,
+    }),
+  );
+}
+
 function burj(z: number): THREE.Mesh {
   const glass = new THREE.Color('#9fb4bf');
   const steel = new THREE.Color('#d5dade');
@@ -213,10 +362,20 @@ export function buildLandmark(city: City, z: number): THREE.Mesh {
   switch (city.landmark) {
     case 'empire':
       return empireSpire(z);
+    case 'cityhall':
+      return cityHall(z);
+    case 'karla':
+      return karlatornet(z, city.water?.from ?? 0);
     case 'eiffel':
       return eiffel(z);
+    case 'shard':
+      return shard(z);
+    case 'fernseh':
+      return fernsehturm(z);
     case 'tokyo':
       return tokyoTower(z);
+    case 'pearl':
+      return orientalPearl(z);
     case 'burj':
       return burj(z);
   }
@@ -225,7 +384,12 @@ export function buildLandmark(city: City, z: number): THREE.Mesh {
 /** How much ground around the tower must stay empty, as half-width and half-depth. */
 export const FOOTPRINT: Record<City['landmark'], [number, number]> = {
   empire: [72, 40],
+  cityhall: [72, 48],
+  karla: [50, 40],
   eiffel: [80, 80],
+  shard: [46, 46],
+  fernseh: [52, 52],
   tokyo: [62, 62],
+  pearl: [76, 76],
   burj: [95, 95],
 };

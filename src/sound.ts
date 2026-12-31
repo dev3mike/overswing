@@ -13,6 +13,7 @@ export class Sound {
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
   private rumbleGain!: GainNode;
+  private rainGain!: GainNode;
   private nextStep = 0;
   private stepIndex = 0;
   private energy = 0;
@@ -50,11 +51,16 @@ export class Sound {
     const rumble = new BiquadFilterNode(c, { type: 'lowpass', frequency: 110 });
     this.rumbleGain = new GainNode(c, { gain: 0 });
     wind.connect(rumble).connect(this.rumbleGain).connect(this.master);
+    const drops = new BiquadFilterNode(c, { type: 'highpass', frequency: 3800 });
+    this.rainGain = new GainNode(c, { gain: 0 });
+    wind.connect(drops).connect(this.rainGain).connect(this.master);
     wind.start();
+    this.setCity(this.city);
   }
 
   setCity(city: City): void {
     this.city = city;
+    if (this.context) this.rainGain.gain.setTargetAtTime(city.weather === 'rain' ? 0.05 : 0, this.context.currentTime, 0.4);
   }
 
   setMuted(muted: boolean): void {
