@@ -1,0 +1,215 @@
+import type { City } from './cities';
+import type { Judgement } from './rules';
+
+const LOOKAHEAD = 0.12;
+
+/** All sound is made here from oscillators and noise. Music layers follow how high the swing goes. */
+export class Sound {
+  private context: AudioContext | null = null;
+  private master!: GainNode;
+  private music!: GainNode;
+  private echo!: DelayNode;
+  private noise!: AudioBuffer;
+  private windGain!: GainNode;
+  private windFilter!: BiquadFilterNode;
+  private rumbleGain!: GainNode;
+  private nextStep = 0;
+  private stepIndex = 0;
+  private energy = 0;
+  private playing = false;
+  private muted = false;
+
+  constructor(private city: City) {}
+
+  /** Browsers only allow sound after a press, so this is called from one. */
+  unlock(): void {
+    if (this.context) {
+      void this.context.resume();
+      return;
+    }
+    const c = (this.context = new AudioContext());
+    const limiter = new DynamicsCompressorNode(c, { threshold: -10, ratio: 8, attack: 0.004, release: 0.18 });
+    this.master = new GainNode(c, { gain: this.muted ? 0 : 0.8 });
+    this.master.connect(limiter).connect(c.destination);
+    this.music = new GainNode(c, { gain: 0 });
+    this.music.connect(this.master);
+    this.echo = new DelayNode(c, { delayTime: 0.36, maxDelayTime: 1 });
+    const feedback = new GainNode(c, { gain: 0.36 });
+    const tone = new BiquadFilterNode(c, { type: 'lowpass', frequency: 2600 });
+    this.echo.connect(tone).connect(feedback).connect(this.echo);
+    tone.connect(this.master);
+
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    const wind = new AudioBufferSourceNode(c, { buffer: this.noise, loop: true });
+    this.windFilter = new BiquadFilterNode(c, { type: 'bandpass', frequency: 300, Q: 0.7 });
+    this.windGain = new GainNode(c, { gain: 0 });
+    wind.connect(this.windFilter).connect(this.windGain).connect(this.master);
+    const rumble = new BiquadFilterNode(c, { type: 'lowpass', frequency: 110 });
+    this.rumbleGain = new GainNode(c, { gain: 0 });
+    wind.connect(rumble).connect(this.rumbleGain).connect(this.master);
+    wind.start();
+  }
+
+  setCity(city: City): void {
+    this.city = city;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.context) this.master.gain.setTargetAtTime(muted ? 0 : 0.8, this.context.currentTime, 0.03);
+  }
+
+  pause(): void {
+    void this.context?.suspend();
+  }
+
+  resume(): void {
+    void this.context?.resume();
+  }
+
+  startMusic(): void {
+    if (!this.context) return;
+    this.playing = true;
+    this.stepIndex = 0;
+    this.nextStep = this.context.currentTime + 0.05;
+    this.music.gain.setTargetAtTime(0.55, this.context.currentTime, 0.4);
+  }
+
+  stopMusic(): void {
+    if (!this.context) return;
+    this.playing = false;
+    this.music.gain.setTargetAtTime(0, this.context.currentTime, 0.7);
+  }
+
+  /** `speed` and `energy` run from 0 to 1. */
+  update(speed: number, energy: number): void {
+    const c = this.context;
+    if (!c || c.state !== 'running') return;
+    this.energy = energy;
+    const now = c.currentTime;
+    this.windGain.gain.setTargetAtTime(0.02 + 0.85 * speed ** 1.8, now, 0.06);
+    this.windFilter.frequency.setTargetAtTime(220 + 1500 * speed ** 1.4, now, 0.06);
+    this.rumbleGain.gain.setTargetAtTime(1.3 * speed ** 3, now, 0.05);
+    if (!this.playing) return;
+    const step = 60 / this.city.music.bpm / 4;
+    // After a pause or a slow frame, pick up from now instead of playing everything missed.
+    if (this.nextStep < now - 0.05) this.nextStep = now + 0.02;
+    while (this.nextStep < now + LOOKAHEAD) {
+      this.playStep(this.stepIndex++, this.nextStep, step);
+      this.nextStep += step;
+    }
+  }
+
+  private note(degree: number, octave = 0): number {
+    const { root, scale } = this.city.music;
+    const n = scale.length;
+    const semitone = scale[((degree % n) + n) % n]! + 12 * (Math.floor(degree / n) + octave);
+    return 440 * 2 ** ((root + semitone - 69) / 12);
+  }
+
+  private playStep(index: number, at: number, step: number): void {
+    const s = index % 16;
+    const bar = Math.floor(index / 16);
+    const chord = [0, 0, 3, 2][Math.floor(bar / 2) % 4]!;
+    const e = this.energy;
+
+    if (s % 4 === 0) this.kick(at, 0.5 + 0.4 * Math.min(1, e * 2));
+    if (e > 0.12 && s % 4 === 2) this.hiss(at, 0.05, 8000, 0.16);
+    if (e > 0.45 && s % 2 === 1) this.hiss(at, 0.03, 9500, 0.07);
+    if (e > 0.28 && (s === 4 || s === 12)) this.hiss(at, 0.16, 1900, 0.34);
+    const bass = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0][s];
+    if (bass) this.tone(this.note(chord, 0), at, step * 1.7, 'sawtooth', 0.3, 260 + 1500 * e, this.music);
+    if (s === 0 && bar % 2 === 0) {
+      for (const d of [0, 2, 4]) this.tone(this.note(chord + d, 1), at, step * 30, 'sawtooth', 0.035 + 0.03 * e, 500 + 1800 * e, this.music, 0.5);
+    }
+    if (e > 0.2) {
+      const degree = [0, 2, 4, 7, 4, 2, 5, 4][(index * 3) % 8]!;
+      const volume = 0.1 * Math.min(1, (e - 0.2) * 3);
+      if (s % 2 === 0 || e > 0.6) this.tone(this.note(chord + degree, 2), at, step * 0.9, 'square', volume, 900 + 4200 * e, this.music, 0.004, true);
+    }
+  }
+
+  private tone(
+    frequency: number, at: number, length: number, type: OscillatorType, volume: number,
+    cutoff: number, out: AudioNode, attack = 0.005, echo = false,
+  ): OscillatorNode {
+    const c = this.context!;
+    const osc = new OscillatorNode(c, { type, frequency });
+    const filter = new BiquadFilterNode(c, { type: 'lowpass', frequency: cutoff, Q: 1.5 });
+    const gain = new GainNode(c, { gain: 0 });
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(volume, at + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0008, at + Math.max(length, attack + 0.02));
+    osc.connect(filter).connect(gain).connect(out);
+    if (echo) gain.connect(this.echo);
+    osc.start(at);
+    osc.stop(at + Math.max(length, attack + 0.02) + 0.02);
+    return osc;
+  }
+
+  private kick(at: number, volume: number): void {
+    const osc = this.tone(150, at, 0.24, 'sine', volume, 4000, this.music, 0.002);
+    osc.frequency.setValueAtTime(150, at);
+    osc.frequency.exponentialRampToValueAtTime(44, at + 0.11);
+  }
+
+  private hiss(at: number, length: number, frequency: number, volume: number, out: AudioNode = this.music): void {
+    const c = this.context!;
+    const source = new AudioBufferSourceNode(c, { buffer: this.noise });
+    const filter = new BiquadFilterNode(c, { type: frequency > 5000 ? 'highpass' : 'bandpass', frequency, Q: 0.8 });
+    const gain = new GainNode(c, { gain: volume });
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.0008, at + length);
+    source.connect(filter).connect(gain).connect(out);
+    source.start(at, Math.random());
+    source.stop(at + length + 0.02);
+  }
+
+  judged(judgement: Judgement, streak: number): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    if (judgement === 'perfect') {
+      const d = Math.min(streak, 9);
+      this.tone(this.note(d, 2), now, 0.5, 'triangle', 0.32, 7000, this.master, 0.003, true);
+      this.tone(this.note(d + 2, 2), now + 0.07, 0.6, 'triangle', 0.28, 7000, this.master, 0.003, true);
+    } else if (judgement === 'good') {
+      this.tone(this.note(0, 2), now, 0.3, 'triangle', 0.22, 4000, this.master);
+    } else {
+      const osc = this.tone(130, now, 0.4, 'sawtooth', 0.28, 700, this.master);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.36);
+    }
+  }
+
+  creak(high: number): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const at = now + i * 0.055 + Math.random() * 0.03;
+      this.hiss(at, 0.05, 2300 + Math.random() * 1900, 0.12 + 0.14 * high, this.master);
+    }
+  }
+
+  shoe(back: boolean): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    const osc = this.tone(back ? 260 : 620, now, 0.28, 'sine', 0.5, 5000, this.master);
+    osc.frequency.exponentialRampToValueAtTime(back ? 820 : 170, now + 0.2);
+    if (back) this.hiss(now + 1, 0.07, 900, 0.7, this.master);
+  }
+
+  over(): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    [0, 2, 4, 5, 7].forEach((d, i) => this.tone(this.note(d, 1), now + i * 0.06, 3.4, 'sawtooth', 0.11, 3200, this.master, 0.05, true));
+    this.hiss(now, 2.6, 6000, 0.3, this.master);
+  }
+
+  failed(): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    [4, 2, 1, 0].forEach((d, i) => this.tone(this.note(d, 1), now + i * 0.24, 0.5, 'triangle', 0.3, 1800, this.master, 0.01, true));
+  }
+}

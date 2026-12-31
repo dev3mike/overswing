@@ -83,6 +83,13 @@ describe('ride', () => {
     expect(log.slice(0, back).filter((e) => e.type === 'judged').length).toBe(4);
   });
 
+  it('stops the clock when the city is cleared', () => {
+    const { ride } = play(0.1, 200);
+    const { time } = ride;
+    for (let i = 0; i < 5 / STEP; i++) ride.step();
+    expect(ride.time).toBe(time);
+  });
+
   it('judges each turn once', () => {
     const { ride, log } = play(0.1, 200);
     const judged = log.filter((e) => e.type === 'judged').length;

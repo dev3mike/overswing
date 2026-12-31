@@ -97,7 +97,8 @@ export class Ride {
 
   step(): void {
     if (this.phase === 'ready') return;
-    this.time += STEP;
+    // The clock stops with the ride. The swing itself keeps moving behind the result.
+    if (this.phase === 'riding' || this.phase === 'over') this.time += STEP;
 
     const playing = this.phase === 'riding';
     const leanTarget = playing ? (this.held ? 1 : -1) : 0;
