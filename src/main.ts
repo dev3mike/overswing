@@ -150,7 +150,7 @@ function resume(): void {
 
 const stage = $('#stage');
 stage.addEventListener('pointerdown', (event) => {
-  if ((event.target as Element).closest('button') || event.button !== 0) return;
+  if ((event.target as Element).closest('button, a') || event.button !== 0) return;
   press();
 });
 addEventListener('pointerup', release);

@@ -162,6 +162,8 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
   pointer-events: none;
 }
 #title h1 { font-weight: 800; font-size: 30px; line-height: 1; text-shadow: 0 1px 10px rgb(20 21 26 / 0.5); }
+#maker { pointer-events: auto; display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-size: 18px; text-decoration: none; opacity: 0.85; text-shadow: 0 1px 8px rgb(20 21 26 / 0.6); }
+#maker:hover { text-decoration: underline; }
 #place { position: relative; text-align: center; }
 #city-name { font-weight: 800; font-size: clamp(64px, 17vmin, 164px); line-height: 1; letter-spacing: -0.015em; }
 #city-tower { margin-top: 4px; font-size: 22px; }
