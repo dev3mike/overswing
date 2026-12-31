@@ -138,10 +138,12 @@ describe('ride', () => {
   });
 
   it('judges each turn once', () => {
-    const { ride, log } = play(0.1, 200);
+    const { log } = play(0.1, 200);
     const judged = log.filter((e) => e.type === 'judged').length;
-    expect(ride.turns - judged).toBeLessThanOrEqual(1);
-    expect(judged).toBeLessThanOrEqual(ride.turns);
+    const turns = log.filter((e) => e.type === 'turn').length;
+    // The ride can go over the top before the last turn is answered.
+    expect(turns - judged).toBeLessThanOrEqual(1);
+    expect(judged).toBeLessThanOrEqual(turns);
   });
 });
 

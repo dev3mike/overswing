@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import type { City } from './cities';
+import { HASH, SCREEN_VERTEX } from './glsl';
 
 /** Values every world material shares. One object, so changing the city updates all of them. */
 export const air = {
@@ -23,12 +24,14 @@ vec3 hazeIn(vec3 dir) {
   return hazeColor + hazeGlow * (0.55 * pow(s, 10.0) + 0.22 * pow(s, 2.5));
 }`;
 
+/** Straight ahead is -z, and angles are in degrees. */
 export function sunDirection(azimuth: number, elevation: number): THREE.Vector3 {
   const a = THREE.MathUtils.degToRad(azimuth);
   const e = THREE.MathUtils.degToRad(elevation);
   return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
 }
 
+/** Points the shared values at a city. */
 export function setAir(city: City): void {
   air.sunDir.value.copy(sunDirection(city.sun.azimuth, city.sun.elevation));
   air.hazeColor.value.fromArray(city.sky.haze);
@@ -52,7 +55,10 @@ export interface ShaderEdit {
   emissive?: string;
 }
 
-/** Adds distance haze, and any custom surface code, to a built-in material. `vWorld` is the world position. */
+/**
+ * Adds distance haze, and any custom surface code, to a built-in material. `vWorld` is the world position.
+ * Materials with the same `key` share one shader, so they must have the same code.
+ */
 export function inAir<T extends THREE.Material>(material: T, key: string, edit: ShaderEdit = {}): T {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, air, edit.uniforms);
@@ -103,16 +109,11 @@ varying vec2 vUv;
 uniform vec3 zenith, middle, cloudLit, cloudShade, sunColor;
 uniform float cover, night, mountain;
 ${HAZE_GLSL}
-
-float hash(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
+${HASH}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
 }
 float fbm(vec2 p) {
   float sum = 0.0, size = 0.5;
@@ -143,13 +144,14 @@ void main() {
   if (night > 0.5) {
     vec2 cell = vec2(around, up) * vec2(150.0 * max(cos(up), 0.2), 150.0);
     vec2 id = floor(cell);
-    float star = step(0.985, hash(id)) * smoothstep(0.22, 0.0, length(fract(cell) - 0.5));
-    color += star * (0.3 + 1.2 * hash(id + 7.0)) * smoothstep(0.05, 0.4, h);
+    float star = step(0.985, hash21(id)) * smoothstep(0.22, 0.0, length(fract(cell) - 0.5));
+    color += star * (0.3 + 1.2 * hash21(id + 7.0)) * smoothstep(0.05, 0.4, h);
   }
 
   float disc = night > 0.5 ? smoothstep(0.99945, 0.99965, toSun) : smoothstep(0.9993, 0.9997, toSun);
   color += sunColor * disc * (night > 0.5 ? 2.2 : 30.0);
 
+  // Clouds, brighter on the side that faces the sun.
   if (dir.y > 0.01) {
     vec2 p = dir.xz / (dir.y + 0.16) * 1.5;
     float d = cloud(p);
@@ -183,7 +185,7 @@ export function bakeSky(renderer: THREE.WebGLRenderer, city: City, width: number
   });
   target.texture.mapping = THREE.EquirectangularReflectionMapping;
   const material = new THREE.ShaderMaterial({
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    vertexShader: SCREEN_VERTEX,
     fragmentShader: SKY_FRAGMENT,
     uniforms: {
       sunDir: air.sunDir,

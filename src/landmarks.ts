@@ -1,31 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inAir } from './atmosphere';
-import type { City } from './cities';
+import type { City, Landmark } from './cities';
+import { beam, paint } from './geometry';
 
 /** An upright box: centre x and z, bottom y, and size. */
 export type Block = { x: number; y: number; z: number; w: number; h: number; d: number };
 
-const UP = new THREE.Vector3(0, 1, 0);
-
-function beam(a: THREE.Vector3, b: THREE.Vector3, thickness: number, color: THREE.Color): THREE.BufferGeometry {
-  const along = b.clone().sub(a);
-  const geometry = new THREE.BoxGeometry(thickness, along.length(), thickness);
-  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, along.normalize()));
-  geometry.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-  return tint(geometry, color);
-}
-
-function tint(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
-  const count = geometry.attributes.position!.count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
 function box(x: number, y: number, z: number, w: number, h: number, d: number, color: THREE.Color) {
-  return tint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color);
+  return paint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color);
 }
 
 function merged(parts: THREE.BufferGeometry[], material: THREE.Material): THREE.Mesh {
@@ -55,9 +38,9 @@ function empireSpire(z: number): THREE.Mesh {
   const metal = new THREE.Color('#c9c6bf');
   const parts = [
     box(0, 320, z, 26, 8, 22, stone),
-    tint(new THREE.CylinderGeometry(5.5, 7.5, 40, 16).translate(0, 348, z), metal),
-    tint(new THREE.CylinderGeometry(2.4, 5.5, 13, 16).translate(0, 374.5, z), metal),
-    tint(new THREE.CylinderGeometry(0.4, 1.9, 62, 8).translate(0, 412, z), metal),
+    paint(new THREE.CylinderGeometry(5.5, 7.5, 40, 16).translate(0, 348, z), metal),
+    paint(new THREE.CylinderGeometry(2.4, 5.5, 13, 16).translate(0, 374.5, z), metal),
+    paint(new THREE.CylinderGeometry(0.4, 1.9, 62, 8).translate(0, 412, z), metal),
   ];
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     parts.push(box(dx * 6.5, 328, z + dz * 6.5, dx ? 4 : 3, 34, dz ? 4 : 3, stone));
@@ -71,6 +54,7 @@ interface LatticeShape {
   decks: { y: number; h: number; size: number; color: string }[];
   mast: { from: number; to: number };
   colorAt: (y: number) => string;
+  /** Smallest height of one crossed panel, and thickness of its bars at the foot of the tower. */
   panel: number;
   thickness: number;
 }
@@ -108,10 +92,10 @@ function lattice(shape: LatticeShape, z: number, material: THREE.Material): THRE
         return new THREE.Vector3(sx * c + cx * h, level ? next : y, z + sz * c + cz * h);
       };
       for (let i = 0; i < 4; i++) {
-        parts.push(beam(corner(0, i), corner(1, i), thick * 1.5, color));
-        parts.push(beam(corner(0, i), corner(1, i + 1), thick * 0.75, color));
-        parts.push(beam(corner(0, i + 1), corner(1, i), thick * 0.75, color));
-        parts.push(beam(corner(1, i), corner(1, i + 1), thick * 0.85, color));
+        parts.push(paint(beam(corner(0, i), corner(1, i), thick * 1.5), color));
+        parts.push(paint(beam(corner(0, i), corner(1, i + 1), thick * 0.75), color));
+        parts.push(paint(beam(corner(0, i + 1), corner(1, i), thick * 0.75), color));
+        parts.push(paint(beam(corner(1, i), corner(1, i + 1), thick * 0.85), color));
       }
     }
     y = next;
@@ -184,11 +168,11 @@ function glassMaterial(key: string, floor: number, roughness = 0.22): THREE.Mesh
 }
 
 function drum(y: number, h: number, top: number, bottom: number, z: number, color: string, sides = 20, x = 0) {
-  return tint(new THREE.CylinderGeometry(top, bottom, h, sides).translate(x, y + h / 2, z), new THREE.Color(color));
+  return paint(new THREE.CylinderGeometry(top, bottom, h, sides).translate(x, y + h / 2, z), new THREE.Color(color));
 }
 
 function ball(y: number, r: number, z: number, color: string, x = 0) {
-  return tint(new THREE.SphereGeometry(r, 32, 20).translate(x, y, z), new THREE.Color(color));
+  return paint(new THREE.SphereGeometry(r, 32, 20).translate(x, y, z), new THREE.Color(color));
 }
 
 function cityHall(z: number): THREE.Mesh {
@@ -197,7 +181,7 @@ function cityHall(z: number): THREE.Mesh {
   const gold = '#f3c04a';
   const parts = [
     // The tower leans in slightly, as the real one does.
-    tint(new THREE.CylinderGeometry(9.2, 11.2, 82, 4).rotateY(Math.PI / 4).translate(0, 41, z), brick),
+    paint(new THREE.CylinderGeometry(9.2, 11.2, 82, 4).rotateY(Math.PI / 4).translate(0, 41, z), brick),
     box(0, 82, z, 14.6, 1.6, 14.6, new THREE.Color(copper)),
     box(0, 92.5, z, 9.5, 1.2, 9.5, new THREE.Color(copper)),
     drum(93.7, 4.5, 2.6, 4.2, z, copper, 8),
@@ -205,7 +189,7 @@ function cityHall(z: number): THREE.Mesh {
     drum(101.8, 4.2, 0.16, 0.2, z, gold, 8),
   ];
   for (const x of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (x || dz) parts.push(box(x * 3.9, 83.6, z + dz * 3.9, 1.1, 9, 1.1, new THREE.Color(copper)));
-  for (const x of [-1.2, 0, 1.2]) parts.push(tint(new THREE.TorusGeometry(0.5, 0.18, 6, 14).rotateX(Math.PI / 2).translate(x, 104 + (x ? 0 : 0.9), z), new THREE.Color(gold)));
+  for (const x of [-1.2, 0, 1.2]) parts.push(paint(new THREE.TorusGeometry(0.5, 0.18, 6, 14).rotateX(Math.PI / 2).translate(x, 104 + (x ? 0 : 0.9), z), new THREE.Color(gold)));
   // The halls behind it, around a courtyard.
   for (const [x, dz, w, d] of [[-36, 6, 62, 14], [-36, -34, 62, 14], [-60, -14, 14, 40], [-8, -20, 14, 28]] as const) {
     parts.push(box(x, 0, z + dz, w, 21, d, brick), box(x, 21, z + dz, w + 1, 2.4, d + 1, new THREE.Color('#dfe6ee')));
@@ -225,7 +209,7 @@ function cityHall(z: number): THREE.Mesh {
   );
 }
 
-function karlatornet(z: number, shore: number): THREE.Mesh {
+function karlatornet(z: number, city: City): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];
   const floors = 74;
   const h = 246 / floors;
@@ -235,7 +219,7 @@ function karlatornet(z: number, shore: number): THREE.Mesh {
     const turn = THREE.MathUtils.smoothstep(t, 0.36, 0.62) * (Math.PI / 2);
     const size = 31 - 3.5 * t;
     const slab = new THREE.BoxGeometry(size, h, size).rotateY(turn).translate(0, (i + 0.5) * h, z);
-    parts.push(tint(slab, new THREE.Color(i % 2 ? '#b9c6cf' : '#a5b4bf')));
+    parts.push(paint(slab, new THREE.Color(i % 2 ? '#b9c6cf' : '#a5b4bf')));
   }
   parts.push(box(24, 0, z + 6, 34, 24, 40, new THREE.Color('#93a3ae')));
   const mesh = merged(parts, glassMaterial('glass-karla', h));
@@ -244,14 +228,14 @@ function karlatornet(z: number, shore: number): THREE.Mesh {
   const orange = new THREE.Color('#e8602a');
   const crane: THREE.BufferGeometry[] = [];
   for (const [cz, size] of [[-40, 1], [-190, 0.72], [130, 0.6]] as const) {
-    const x = -shore - 22;
+    const x = -(city.water?.from ?? 0) - 22;
     const top = 84 * size;
     const point = (dx: number, y: number, dz: number) => new THREE.Vector3(x + dx * size, y, cz + dz * size);
     for (const end of [-34, 34]) {
-      for (const foot of [-9, 9]) crane.push(beam(point(end, 0, foot), point(end, top, foot * 0.35), 3.2 * size, orange));
-      crane.push(beam(point(end, top * 0.45, -6), point(end, top * 0.45, 6), 2 * size, orange));
+      for (const foot of [-9, 9]) crane.push(paint(beam(point(end, 0, foot), point(end, top, foot * 0.35), 3.2 * size), orange));
+      crane.push(paint(beam(point(end, top * 0.45, -6), point(end, top * 0.45, 6), 2 * size), orange));
     }
-    for (const rail of [-3.5, 3.5]) crane.push(beam(point(-58, top, rail), point(50, top, rail), 4.5 * size, orange));
+    for (const rail of [-3.5, 3.5]) crane.push(paint(beam(point(-58, top, rail), point(50, top, rail), 4.5 * size), orange));
     crane.push(box(x - 8, top - 7 * size, cz, 8 * size, 6 * size, 8 * size, new THREE.Color('#e9e4d8')));
   }
   mesh.add(merged(crane, inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'metal')));
@@ -273,7 +257,7 @@ function shard(z: number): THREE.Mesh {
       position.setXYZ(j, position.getX(j) * (1 - up * 0.86), position.getY(j), position.getZ(j) + reach * (1 - up) * 0.9 + 1.4);
     }
     sliver.computeVertexNormals();
-    parts.push(tint(sliver.rotateY(angle).translate(0, 0, z), new THREE.Color(i % 2 ? '#a9c0cc' : '#c0d2da')));
+    parts.push(paint(sliver.rotateY(angle).translate(0, 0, z), new THREE.Color(i % 2 ? '#a9c0cc' : '#c0d2da')));
   });
   parts.push(drum(0, 286, 2.5, 30, z, '#7f98a6', 8));
   return merged(parts, glassMaterial('glass-shard', 3.9, 0.14));
@@ -305,7 +289,7 @@ function orientalPearl(z: number): THREE.Mesh {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
     const [x, dz] = [Math.cos(a) * 11, Math.sin(a) * 11];
     parts.push(drum(0, 270, 4.5, 4.5, z + dz, violet, 16, x));
-    parts.push(beam(new THREE.Vector3(Math.cos(a) * 56, 0, z + Math.sin(a) * 56), new THREE.Vector3(x, 88, z + dz), 7, new THREE.Color(violet)));
+    parts.push(paint(beam(new THREE.Vector3(Math.cos(a) * 56, 0, z + Math.sin(a) * 56), new THREE.Vector3(x, 88, z + dz), 7), new THREE.Color(violet)));
     for (let j = 0; j < 2; j++) parts.push(ball(148 + j * 44 + i * 12, 6.2, z + dz, pink, x));
   }
   parts.push(drum(290, 50, 3, 5, z, violet), drum(348, 46, 1.6, 2.6, z, '#e8dcff'), drum(394, 74, 0.35, 1.5, z, '#ffb0d4', 8));
@@ -336,15 +320,15 @@ function burj(z: number): THREE.Mesh {
       const radius = 11.5 - i * 0.55;
       const x = Math.cos(angle) * reach;
       const dz = Math.sin(angle) * reach;
-      parts.push(tint(new THREE.CylinderGeometry(radius, radius, top, 14).translate(x, top / 2, z + dz), glass));
-      parts.push(tint(new THREE.CylinderGeometry(radius * 0.8, radius * 0.8, 4, 14).translate(x, top + 2, z + dz), steel));
+      parts.push(paint(new THREE.CylinderGeometry(radius, radius, top, 14).translate(x, top / 2, z + dz), glass));
+      parts.push(paint(new THREE.CylinderGeometry(radius * 0.8, radius * 0.8, 4, 14).translate(x, top + 2, z + dz), steel));
     }
   }
   const core: [number, number, number][] = [[0, 600, 14], [600, 650, 10], [650, 705, 7], [705, 760, 4.2]];
   for (const [from, to, r] of core) {
-    parts.push(tint(new THREE.CylinderGeometry(r, r, to - from, 14).translate(0, (from + to) / 2, z), glass));
+    parts.push(paint(new THREE.CylinderGeometry(r, r, to - from, 14).translate(0, (from + to) / 2, z), glass));
   }
-  parts.push(tint(new THREE.CylinderGeometry(0.4, 2.6, 68, 10).translate(0, 794, z), steel));
+  parts.push(paint(new THREE.CylinderGeometry(0.4, 2.6, 68, 10).translate(0, 794, z), steel));
   return merged(
     parts,
     inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.55 }), 'burj', {
@@ -358,38 +342,20 @@ function burj(z: number): THREE.Mesh {
   );
 }
 
-export function buildLandmark(city: City, z: number): THREE.Mesh {
-  switch (city.landmark) {
-    case 'empire':
-      return empireSpire(z);
-    case 'cityhall':
-      return cityHall(z);
-    case 'karla':
-      return karlatornet(z, city.water?.from ?? 0);
-    case 'eiffel':
-      return eiffel(z);
-    case 'shard':
-      return shard(z);
-    case 'fernseh':
-      return fernsehturm(z);
-    case 'tokyo':
-      return tokyoTower(z);
-    case 'pearl':
-      return orientalPearl(z);
-    case 'burj':
-      return burj(z);
-  }
+interface LandmarkModel {
+  build: (z: number, city: City) => THREE.Mesh;
+  /** How much ground around the tower must stay empty, as half-width and half-depth. */
+  footprint: [number, number];
 }
 
-/** How much ground around the tower must stay empty, as half-width and half-depth. */
-export const FOOTPRINT: Record<City['landmark'], [number, number]> = {
-  empire: [72, 40],
-  cityhall: [72, 48],
-  karla: [50, 40],
-  eiffel: [80, 80],
-  shard: [46, 46],
-  fernseh: [52, 52],
-  tokyo: [62, 62],
-  pearl: [76, 76],
-  burj: [95, 95],
+export const LANDMARKS: Record<Landmark, LandmarkModel> = {
+  empire: { build: empireSpire, footprint: [72, 40] },
+  cityhall: { build: cityHall, footprint: [72, 48] },
+  karla: { build: karlatornet, footprint: [50, 40] },
+  eiffel: { build: eiffel, footprint: [80, 80] },
+  shard: { build: shard, footprint: [46, 46] },
+  fernseh: { build: fernsehturm, footprint: [52, 52] },
+  tokyo: { build: tokyoTower, footprint: [62, 62] },
+  pearl: { build: orientalPearl, footprint: [76, 76] },
+  burj: { build: burj, footprint: [95, 95] },
 };

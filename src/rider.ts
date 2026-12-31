@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Confetti } from './confetti';
+import { unindexed } from './geometry';
 import { seeded } from './random';
 
 /**
@@ -10,6 +11,7 @@ import { seeded } from './random';
 
 const CHAIN_X = 0.3;
 const LINK_PITCH = 0.062;
+/** Links drawn on each chain before it becomes a plain line. */
 const LINKS = 190;
 
 /** A bendable tube through a few points. Bodies are made of these. */
@@ -58,6 +60,7 @@ class Limb {
   private static readonly side = new THREE.Vector3();
   private static readonly up = new THREE.Vector3();
 
+  /** Lays the tube along a curve through these points. */
   bend(points: THREE.Vector3[]): void {
     const { p, along, side, up } = Limb;
     this.curve.points = points;
@@ -94,6 +97,7 @@ function canvasTexture(size: [number, number], draw: (c: CanvasRenderingContext2
   return texture;
 }
 
+/** Jeans, painted: worn patches, threads, seams and creases. */
 function denim(): THREE.MeshStandardMaterial {
   const random = seeded(11);
   const map = canvasTexture([512, 1024], (c) => {
@@ -182,22 +186,22 @@ function shoeGeometry(): { upper: THREE.BufferGeometry; rubber: THREE.BufferGeom
     g.computeVertexNormals();
     return g;
   };
-  const strip = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
-  const upper = mergeGeometries([strip(shell(false)), strip(new THREE.CylinderGeometry(0.043, 0.046, 0.075, 20, 1, true).translate(0, 0.012, 0.012))]);
+  const upper = mergeGeometries([unindexed(shell(false)), unindexed(new THREE.CylinderGeometry(0.043, 0.046, 0.075, 20, 1, true).translate(0, 0.012, 0.012))]);
   const laces: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 5; i++) {
     const t = i / 4;
     const lace = new THREE.CapsuleGeometry(0.0042, 0.042, 3, 8).rotateZ(Math.PI / 2 + (i % 2 ? 0.16 : -0.16));
-    laces.push(strip(lace.translate(0, -0.022 + t * 0.046, -0.108 + t * 0.062)));
+    laces.push(unindexed(lace.translate(0, -0.022 + t * 0.046, -0.108 + t * 0.062)));
   }
   for (const side of [-1, 1]) {
-    laces.push(strip(new THREE.TorusGeometry(0.018, 0.0036, 6, 16).rotateX(-0.7).translate(side * 0.02, 0.03, -0.05)));
+    laces.push(unindexed(new THREE.TorusGeometry(0.018, 0.0036, 6, 16).rotateX(-0.7).translate(side * 0.02, 0.03, -0.05)));
   }
   const rim = new THREE.TorusGeometry(0.044, 0.005, 8, 24).rotateX(Math.PI / 2).translate(0, 0.05, 0.012);
-  const rubber = mergeGeometries([strip(sole), strip(shell(true)), strip(rim), ...laces]);
+  const rubber = mergeGeometries([unindexed(sole), unindexed(shell(true)), unindexed(rim), ...laces]);
   return { upper, rubber };
 }
 
+/** One link of the chain. */
 function linkGeometry(): THREE.BufferGeometry {
   const half = LINK_PITCH * 0.5;
   class Stadium extends THREE.Curve<THREE.Vector3> {
@@ -209,6 +213,7 @@ function linkGeometry(): THREE.BufferGeometry {
   return new THREE.TubeGeometry(new Stadium(), 24, 0.0062, 7, true);
 }
 
+/** The flight of a shoe that has come off. */
 interface Loose {
   velocity: THREE.Vector3;
   spin: THREE.Vector3;
@@ -222,10 +227,12 @@ interface Foot {
   sock: THREE.Mesh;
   /** Where the shoe belongs this frame. */
   anchor: THREE.Object3D;
+  /** Lost shoes fly off for a while and are then gone. */
   state: 'on' | 'lost' | 'gone' | 'returning';
   loose: Loose;
 }
 
+/** The player's own body on the seat, seen through their eyes. */
 export class Rider {
   /** Placed at the pivot and turned with the swing. */
   readonly pivot = new THREE.Group();
@@ -233,7 +240,6 @@ export class Rider {
   private readonly body = new THREE.Group();
   private readonly feet: Foot[];
   private readonly torso: Limb;
-  private readonly links: THREE.InstancedMesh;
   private readonly farChains: THREE.Mesh[] = [];
   private readonly confetti = new Confetti();
   private clock = 0;
@@ -249,115 +255,13 @@ export class Rider {
     const red = new THREE.MeshStandardMaterial({ color: '#c8232b', roughness: 0.85 });
     const steel = new THREE.MeshStandardMaterial({ color: '#a9adb3', roughness: 0.34, metalness: 0.9 });
 
-    // Seat
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.035, 0.27, 1, 1, 1), new THREE.MeshStandardMaterial({ color: '#2d2b2c', roughness: 0.75 }));
-    plank.position.y = -0.018;
-    this.add(plank);
-    for (const x of [-1, 1]) {
-      for (const z of [-0.085, 0.085]) {
-        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 6), steel);
-        bolt.position.set(x * 0.335, 0.004, z);
-        this.add(bolt);
-      }
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.1), steel);
-      plate.position.set(x * CHAIN_X, 0.004, 0);
-      this.add(plate);
-    }
-
-    // Chains: real links near the rider, a thin line for the rest of the way up.
-    this.links = new THREE.InstancedMesh(linkGeometry(), steel, LINKS * 2);
-    const matrix = new THREE.Matrix4();
-    for (let i = 0; i < LINKS * 2; i++) {
-      const n = i % LINKS;
-      matrix.makeRotationY((n % 2 ? Math.PI / 2 : 0) + 0.5);
-      matrix.setPosition(i < LINKS ? -CHAIN_X : CHAIN_X, 0.03 + n * LINK_PITCH * 0.78, 0);
-      this.links.setMatrixAt(i, matrix);
-    }
-    this.links.castShadow = true;
-    this.links.receiveShadow = true;
-    this.links.frustumCulled = false;
-    this.body.add(this.links);
-    for (const x of [-1, 1]) {
-      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6).translate(0, 0.5, 0), steel);
-      line.position.set(x * CHAIN_X, 0.03 + LINKS * LINK_PITCH * 0.78, 0);
-      line.frustumCulled = false;
-      this.farChains.push(line);
-      this.body.add(line);
-    }
-
-    // Body
-    this.torso = new Limb(shirt, 56, 64, (t) => 0.112 + 0.014 * Math.sin(t * 3) - 0.003 * Math.sin(t * 34), v(1, 0, 0), 1.36, [1, 19]);
-    this.body.add(this.torso.mesh);
-    const hips = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), jeans);
-    hips.scale.set(0.185, 0.095, 0.15);
-    hips.position.set(0, 0.085, 0.01);
-    this.add(hips);
-
-    // Legs and shoes
+    this.addSeat(steel);
+    this.addChains(steel);
+    this.torso = this.addTorso(shirt, jeans);
     const shoe = shoeGeometry();
-    this.feet = [-1, 1].map((side) => {
-      const wrinkle = (t: number) => 0.0035 * Math.sin(t * 70 + side) * (Math.exp(-(((t - 0.52) / 0.09) ** 2)) + Math.exp(-(((t - 0.96) / 0.08) ** 2)));
-      const leg = new Limb(jeans, 60, 28, (t) => 0.094 - 0.032 * t + 0.006 * Math.exp(-(((t - 0.5) / 0.09) ** 2)) + wrinkle(t), v(1, 0, 0), 1.04);
-      this.body.add(leg.mesh);
-      const group = new THREE.Group();
-      for (const [geometry, material] of [[shoe.upper, red], [shoe.rubber, white]] as const) {
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        group.add(mesh);
-      }
-      const sockShape = mergeGeometries([
-        new THREE.CapsuleGeometry(0.036, 0.09, 8, 18).rotateX(Math.PI / 2).translate(0, -0.05, -0.055),
-        new THREE.CapsuleGeometry(0.036, 0.09, 8, 18).translate(0, 0.005, 0.012),
-      ]);
-      const sock = new THREE.Mesh(sockShape, white);
-      sock.castShadow = true;
-      const anchor = new THREE.Object3D();
-      this.body.add(anchor, group, sock);
-      return { side, leg, shoe: group, sock, anchor, state: 'on' as const, loose: { velocity: v(0, 0, 0), spin: v(0, 0, 0), age: 0 } };
-    });
-
-    // Arms never move relative to the chains, so they are bent once.
-    for (const side of [-1, 1]) {
-      const sleeve = new Limb(shirt, 14, 22, (t) => 0.062 - 0.006 * t, v(0, 1, 0.3), 1, [1, 5]);
-      sleeve.bend([v(side * 0.2, 0.5, 0.52), v(side * 0.32, 0.46, 0.42), v(side * 0.4, 0.44, 0.32)]);
-      const arm = new Limb(skin, 26, 20, (t) => 0.047 - 0.018 * t + 0.004 * Math.sin(t * 5), v(0, 1, 0.3));
-      arm.bend([v(side * 0.36, 0.45, 0.38), v(side * 0.42, 0.47, 0.25), v(side * 0.385, 0.57, 0.1), v(side * 0.335, 0.635, 0.02)]);
-      this.body.add(sleeve.mesh, arm.mesh);
-
-      const hand = new THREE.Group();
-      const part = (geometry: THREE.BufferGeometry, x: number, y: number, z: number) => {
-        const mesh = new THREE.Mesh(geometry, skin);
-        mesh.position.set(x, y, z);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        hand.add(mesh);
-        return mesh;
-      };
-      part(new THREE.SphereGeometry(1, 18, 14), side * 0.03, 0, 0.008).scale.set(0.026, 0.047, 0.036);
-      // Each finger is an arc from the palm, around the front of the chain, to a tip on the inner side.
-      const reach = Math.PI * 1.3;
-      const from = side > 0 ? -reach : Math.PI;
-      for (let i = 0; i < 4; i++) {
-        const y = 0.034 - i * 0.0218;
-        const arc = new THREE.TorusGeometry(0.0265, 0.0108, 10, 18, reach).rotateZ(from).rotateX(Math.PI / 2);
-        part(arc, 0, y, -0.002);
-        const end = side > 0 ? from : from + reach;
-        part(new THREE.SphereGeometry(0.0108, 10, 8), Math.cos(end) * 0.0265, y, -0.002 + Math.sin(end) * 0.0265);
-      }
-      const thumb = part(new THREE.CapsuleGeometry(0.0118, 0.036, 6, 12), side * 0.012, 0.05, 0.022);
-      thumb.rotation.set(0.5, 0, side * 0.9);
-      hand.position.set(side * CHAIN_X, 0.665, 0);
-      hand.rotation.z = side * 0.06;
-      this.body.add(hand);
-    }
+    this.feet = [-1, 1].map((side) => this.addFoot(side, shoe, { jeans, red, white }));
+    for (const side of [-1, 1]) this.addArm(side, shirt, skin);
     this.reset();
-  }
-
-  private add(mesh: THREE.Mesh): void {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.body.add(mesh);
   }
 
   setChain(length: number, seatHeight: number): void {
@@ -417,6 +321,120 @@ export class Rider {
       foot.sock.quaternion.copy(foot.anchor.quaternion);
       this.moveShoe(foot, dt);
     }
+  }
+
+  private add(mesh: THREE.Mesh): void {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.body.add(mesh);
+  }
+
+  private addSeat(steel: THREE.Material): void {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.035, 0.27, 1, 1, 1), new THREE.MeshStandardMaterial({ color: '#2d2b2c', roughness: 0.75 }));
+    plank.position.y = -0.018;
+    this.add(plank);
+    for (const x of [-1, 1]) {
+      for (const z of [-0.085, 0.085]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 6), steel);
+        bolt.position.set(x * 0.335, 0.004, z);
+        this.add(bolt);
+      }
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.1), steel);
+      plate.position.set(x * CHAIN_X, 0.004, 0);
+      this.add(plate);
+    }
+  }
+
+  /** Real links near the rider, and a thin line for the rest of the way up. */
+  private addChains(steel: THREE.Material): void {
+    const links = new THREE.InstancedMesh(linkGeometry(), steel, LINKS * 2);
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < LINKS * 2; i++) {
+      const n = i % LINKS;
+      matrix.makeRotationY((n % 2 ? Math.PI / 2 : 0) + 0.5);
+      matrix.setPosition(i < LINKS ? -CHAIN_X : CHAIN_X, 0.03 + n * LINK_PITCH * 0.78, 0);
+      links.setMatrixAt(i, matrix);
+    }
+    links.castShadow = true;
+    links.receiveShadow = true;
+    links.frustumCulled = false;
+    this.body.add(links);
+    for (const x of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6).translate(0, 0.5, 0), steel);
+      line.position.set(x * CHAIN_X, 0.03 + LINKS * LINK_PITCH * 0.78, 0);
+      line.frustumCulled = false;
+      this.farChains.push(line);
+      this.body.add(line);
+    }
+  }
+
+  private addTorso(shirt: THREE.Material, jeans: THREE.Material): Limb {
+    const torso = new Limb(shirt, 56, 64, (t) => 0.112 + 0.014 * Math.sin(t * 3) - 0.003 * Math.sin(t * 34), v(1, 0, 0), 1.36, [1, 19]);
+    this.body.add(torso.mesh);
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), jeans);
+    hips.scale.set(0.185, 0.095, 0.15);
+    hips.position.set(0, 0.085, 0.01);
+    this.add(hips);
+    return torso;
+  }
+
+  private addFoot(side: number, shoe: ReturnType<typeof shoeGeometry>, cloth: Record<'jeans' | 'red' | 'white', THREE.Material>): Foot {
+    const { jeans, red, white } = cloth;
+    // Creases at the knee and the ankle.
+    const wrinkle = (t: number) => 0.0035 * Math.sin(t * 70 + side) * (Math.exp(-(((t - 0.52) / 0.09) ** 2)) + Math.exp(-(((t - 0.96) / 0.08) ** 2)));
+    const leg = new Limb(jeans, 60, 28, (t) => 0.094 - 0.032 * t + 0.006 * Math.exp(-(((t - 0.5) / 0.09) ** 2)) + wrinkle(t), v(1, 0, 0), 1.04);
+    this.body.add(leg.mesh);
+    const group = new THREE.Group();
+    for (const [geometry, material] of [[shoe.upper, red], [shoe.rubber, white]] as const) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    const sockShape = mergeGeometries([
+      new THREE.CapsuleGeometry(0.036, 0.09, 8, 18).rotateX(Math.PI / 2).translate(0, -0.05, -0.055),
+      new THREE.CapsuleGeometry(0.036, 0.09, 8, 18).translate(0, 0.005, 0.012),
+    ]);
+    const sock = new THREE.Mesh(sockShape, white);
+    sock.castShadow = true;
+    const anchor = new THREE.Object3D();
+    this.body.add(anchor, group, sock);
+    return { side, leg, shoe: group, sock, anchor, state: 'on', loose: { velocity: v(0, 0, 0), spin: v(0, 0, 0), age: 0 } };
+  }
+
+  /** Arms never move relative to the chains, so they are bent once. */
+  private addArm(side: number, shirt: THREE.Material, skin: THREE.Material): void {
+    const sleeve = new Limb(shirt, 14, 22, (t) => 0.062 - 0.006 * t, v(0, 1, 0.3), 1, [1, 5]);
+    sleeve.bend([v(side * 0.2, 0.5, 0.52), v(side * 0.32, 0.46, 0.42), v(side * 0.4, 0.44, 0.32)]);
+    const arm = new Limb(skin, 26, 20, (t) => 0.047 - 0.018 * t + 0.004 * Math.sin(t * 5), v(0, 1, 0.3));
+    arm.bend([v(side * 0.36, 0.45, 0.38), v(side * 0.42, 0.47, 0.25), v(side * 0.385, 0.57, 0.1), v(side * 0.335, 0.635, 0.02)]);
+    this.body.add(sleeve.mesh, arm.mesh);
+
+    const hand = new THREE.Group();
+    const part = (geometry: THREE.BufferGeometry, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geometry, skin);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      hand.add(mesh);
+      return mesh;
+    };
+    part(new THREE.SphereGeometry(1, 18, 14), side * 0.03, 0, 0.008).scale.set(0.026, 0.047, 0.036);
+    // Each finger is an arc from the palm, around the front of the chain, to a tip on the inner side.
+    const reach = Math.PI * 1.3;
+    const from = side > 0 ? -reach : Math.PI;
+    for (let i = 0; i < 4; i++) {
+      const y = 0.034 - i * 0.0218;
+      const arc = new THREE.TorusGeometry(0.0265, 0.0108, 10, 18, reach).rotateZ(from).rotateX(Math.PI / 2);
+      part(arc, 0, y, -0.002);
+      const end = side > 0 ? from : from + reach;
+      part(new THREE.SphereGeometry(0.0108, 10, 8), Math.cos(end) * 0.0265, y, -0.002 + Math.sin(end) * 0.0265);
+    }
+    const thumb = part(new THREE.CapsuleGeometry(0.0118, 0.036, 6, 12), side * 0.012, 0.05, 0.022);
+    thumb.rotation.set(0.5, 0, side * 0.9);
+    hand.position.set(side * CHAIN_X, 0.665, 0);
+    hand.rotation.z = side * 0.06;
+    this.body.add(hand);
   }
 
   private moveShoe(foot: Foot, dt: number): void {

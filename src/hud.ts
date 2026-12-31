@@ -1,29 +1,23 @@
-import { CITIES, type City } from './cities';
-import type { Judgement, Ride } from './rules';
+import { CITIES, SEAT_HEIGHT, type City } from './cities';
+import { $ } from './dom';
+import { BALLOON, OUTLINES, SHOE, STAR } from './icons';
 import { clearsNeeded } from './progress';
+import type { Judgement, Ride } from './rules';
 import type { Save } from './save';
+import { formatHeight, formatSpeed, heightParts } from './units';
 
 export type Screen = 'loading' | 'title' | 'riding' | 'finale' | 'result' | 'paused';
 
-/** Tower outlines, 60 wide and 200 tall, base at y = 200. */
-const OUTLINES: Record<City['landmark'], string> = {
-  empire: 'M2 200V176H10V160H16V72H21V56H24V48H27V36H29V4H31V36H33V48H36V56H39V72H44V160H50V176H58V200Z',
-  cityhall: 'M18 200L20 46H18V42H22V26H20V23H25L28 14H29V4H31V14H32L35 23H40V26H38V42H42V46H40L42 200Z',
-  karla: 'M12 200V122Q14 104 20 92T18 66V4H42V66Q40 80 46 94T48 122V200Z',
-  shard: 'M6 200L26 20L28 26L30 4L32 16L34 12L54 200Z',
-  fernseh: 'M18 200L25 176L27.5 98A10.5 10.5 0 0 1 24 78A10.5 10.5 0 0 1 28 73V60H29V4H31V60H32V73A10.5 10.5 0 0 1 36 78A10.5 10.5 0 0 1 32.500 98L35 176L42 200Z',
-  pearl: 'M4 200L22 172A12 12 0 0 1 22 148H23V94A11 11 0 0 1 26 73V58A4 4 0 0 1 28 51V32H29V4H31V32H32V51A4 4 0 0 1 34 58V73A11 11 0 0 1 37 94V148H38A12 12 0 0 1 38 172L56 200H48L36 176V200H24V176L12 200Z',
-  eiffel: 'M2 200Q18 168 22 132H20V126H23Q27 90 28 38H26V32H29V4H31V32H34V38H32Q33 90 37 126H40V132H38Q42 168 58 200H45Q42 176 30 174Q18 176 15 200Z',
-  tokyo: 'M4 200Q20 160 24 114H20V104H25L27 52H25V46H28L29 4H31L32 46H35V52H33L35 104H40V114H36Q40 160 56 200H44Q38 172 30 170Q22 172 16 200Z',
-  burj: 'M8 200V172H12V146H16V122H19V98H22V76H25V54H27V36H29V4H31V36H33V60H35V84H38V108H41V134H45V158H49V182H53V200Z',
-};
+export interface Result {
+  title: string;
+  line: string;
+  stars: number;
+  stats: [label: string, value: string][];
+  /** Text of the button to the next city, if there is one. */
+  next: string | null;
+}
 
-const SHOE = `<svg viewBox="0 0 34 24"><path class="red" fill="#e02f33" stroke="#fffaf0" stroke-width="1.6" stroke-linejoin="round" d="M3 5Q9 8 13 4L20 11Q31 12 31 17H3Z"/><path d="M3 19H31" stroke="#fffaf0" stroke-width="4" stroke-linecap="round"/></svg>`;
-const BALLOON = `<svg viewBox="0 0 20 28"><path d="M10 2a8 8.500 0 0 1 2.200 16.600L14 22H6l1.800-3.400A8 8.500 0 0 1 10 2Z" fill="#ff3b3b" stroke="#fffaf0" stroke-width="1.500" stroke-linejoin="round"/></svg>`;
-const STAR = '<path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3 1.7 9.3l7.2-.9z"/>';
-
-const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-
+/** The timing cue is a shallow curve, like the swing seen from the side. t runs from -1 at the back to 1 at the front. */
 const ARC = 118;
 const cuePoint = (t: number): [number, number] => [160 + ARC * t, 66 - 46 * t * t];
 const cueArc = (from: number, to: number) => {
@@ -31,6 +25,17 @@ const cueArc = (from: number, to: number) => {
   return `M${points.join('L')}`;
 };
 
+function verdictText(judgement: Judgement, streak: number, offset: number): string {
+  if (judgement === 'miss') return 'Missed';
+  if (judgement === 'good') return offset < 0 ? 'A bit early' : 'A bit late';
+  return streak > 1 ? `Perfect ×${streak}` : 'Perfect';
+}
+
+function starText(stars: number): string {
+  return '★'.repeat(stars) + '☆'.repeat(3 - stars);
+}
+
+/** Everything drawn as HTML and SVG over the 3D view. */
 export class Hud {
   private captionTimer = 0;
   private city = CITIES[0]!;
@@ -57,11 +62,8 @@ export class Hud {
   }
 
   renderTitle(save: Save, choose: (index: number) => void): void {
-    const metric = save.metric;
-    const { height } = this.city;
-    $('#city-tower').textContent = `${this.city.tower}, ${metric ? `${Math.round(height)} m` : `${Math.round(height * 3.28084).toLocaleString('en-US')} ft`}`;
-    const list = $('#cities');
-    list.replaceChildren(
+    $('#city-tower').textContent = `${this.city.tower}, ${formatHeight(this.city.height, save.metric)}`;
+    $('#cities').replaceChildren(
       ...CITIES.map((city, i) => {
         const button = document.createElement('button');
         const best = save.best[city.id];
@@ -69,7 +71,7 @@ export class Hud {
         button.disabled = needed > 0;
         if (city === this.city) button.setAttribute('aria-current', 'true');
         const note = document.createElement('small');
-        note.textContent = best ? `${'★'.repeat(best.stars)}${'☆'.repeat(3 - best.stars)}` : needed ? `Clear ${needed} more` : 'New';
+        note.textContent = best ? starText(best.stars) : needed ? `Clear ${needed} more` : 'New';
         if (best) note.setAttribute('aria-label', `${best.stars} of 3 stars`);
         button.append(city.name, note);
         button.addEventListener('click', () => choose(i));
@@ -102,8 +104,7 @@ export class Hud {
 
   verdict(judgement: Judgement, streak: number, offset: number): void {
     const verdict = $('#verdict');
-    verdict.textContent =
-      judgement === 'perfect' ? (streak > 1 ? `Perfect ×${streak}` : 'Perfect') : judgement === 'good' ? (offset < 0 ? 'A bit early' : 'A bit late') : 'Missed';
+    verdict.textContent = verdictText(judgement, streak, offset);
     verdict.className = judgement;
     void verdict.offsetWidth; // Restarts the animation when two verdicts follow closely.
     verdict.classList.add('pop');
@@ -113,16 +114,14 @@ export class Hud {
     document.querySelectorAll('#shoes svg').forEach((shoe, i) => shoe.classList.toggle('off', i >= left));
   }
 
-  update(ride: Ride, amplitude: number, metric: boolean): void {
+  update(ride: Ride, metric: boolean): void {
     const { height } = ride;
-    const metres = height * this.city.height + 0.95;
-    $('#height').textContent = Math.round(metric ? metres : metres * 3.28084).toLocaleString('en-US');
-    $('#height-unit').textContent = metric ? 'm' : 'ft';
-    const pace = Math.abs(ride.speed) * this.city.height;
-    $('#speed').textContent = metric
-      ? `${Math.round(pace * 3.6).toLocaleString('en-US')} km/h`
-      : `${Math.round(pace * 2.23694).toLocaleString('en-US')} mph`;
+    const [value, unit] = heightParts(height * this.city.height + SEAT_HEIGHT, metric);
+    $('#height').textContent = value;
+    $('#height-unit').textContent = unit;
+    $('#speed').textContent = formatSpeed(Math.abs(ride.speed) * this.city.height, metric);
 
+    // Two towers stacked: the first fills up to its tip, then the second.
     const low = Math.min(1, height);
     const high = Math.max(0, height - 1);
     const inset = (share: number) => `inset(${((1 - share) * 100).toFixed(2)}% 0 0 0)`;
@@ -131,7 +130,7 @@ export class Hud {
     this.gauge.classList.toggle('above', ride.maxHeight > 0.98);
     this.reading.style.bottom = `${(height / 2) * 94}%`;
 
-    const [x, y] = cuePoint(Math.max(-1, Math.min(1, ride.angle / Math.max(amplitude, 0.05))));
+    const [x, y] = cuePoint(Math.max(-1, Math.min(1, ride.angle / Math.max(ride.amplitude, 0.05))));
     this.cueDot.setAttribute('cx', x.toFixed(1));
     this.cueDot.setAttribute('cy', y.toFixed(1));
     const push = ride.shouldHold;
@@ -141,7 +140,7 @@ export class Hud {
     if (this.cueWord.textContent !== word) this.cueWord.textContent = word;
   }
 
-  result(options: { title: string; line: string; stars: number; stats: [string, string][]; next: string | null }): void {
+  result(options: Result): void {
     $('#result-title').textContent = options.title;
     $('#result-line').textContent = options.line;
     $('#result-stars').innerHTML = [0, 1, 2].map((i) => `<svg viewBox="0 0 24 24" class="${i < options.stars ? 'won' : ''}">${STAR}</svg>`).join('');

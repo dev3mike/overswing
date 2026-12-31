@@ -6,21 +6,26 @@
 
 export const STEP = 1 / 120;
 const PERIOD = 6.5;
-/** Strength of gravity over chain length, chosen so a small swing takes PERIOD. */
-export const K = (2 * Math.PI / PERIOD) ** 2;
+/** Gravity divided by chain length, chosen so a small swing takes PERIOD. */
+const GRAVITY = (2 * Math.PI / PERIOD) ** 2;
+/** The speed at the bottom after falling from straight up. */
+export const TOP_SPEED = 2 * Math.sqrt(GRAVITY);
 
 const START_ANGLE = -0.2;
+/** How hard leaning pushes, and how much each step of a streak adds to that. */
 const PUSH = 0.062;
 const PUSH_PER_STREAK = 0.14;
 const MAX_STREAK_BONUS = 6;
+/** Drag during a ride, and once it is over and the swing settles. */
 const AIR = 0.006;
+const BRAKES = 0.35;
 const LEAN_SPEED = 9;
 /** Turns further from the change of hold than this are not connected to it. */
 const LATE_LIMIT = 0.9;
 /** Height, in towers, above which a miss costs a shoe. */
-export const SHOE_RISK_HEIGHT = 0.5;
+const SHOE_RISK_HEIGHT = 0.5;
 const PERFECTS_PER_SHOE = 4;
-/** Where bunches of balloons hang along the swing's path. */
+/** Angles at which bunches of balloons hang along the swing's path. */
 export const BALLOONS = [0.42, 0.62, 0.86, 1.12, 1.42, 1.76, 2.15, 2.6];
 
 export interface Difficulty {
@@ -34,11 +39,12 @@ export type Phase = 'ready' | 'riding' | 'over' | 'cleared' | 'failed';
 
 export type RideEvent =
   | { type: 'start' }
+  /** `offset` is seconds from the turn, negative when early. */
   | { type: 'judged'; judgement: Judgement; streak: number; offset: number }
   | { type: 'shoeLost'; left: number }
   | { type: 'shoeBack'; left: number }
   | { type: 'turn'; forward: boolean }
-  | { type: 'bottom'; speed: number }
+  | { type: 'bottom' }
   | { type: 'balloon'; index: number; popped: number }
   | { type: 'over' }
   | { type: 'cleared' }
@@ -55,8 +61,6 @@ export class Ride {
   shoes = 2;
   streak = 0;
   bestStreak = 0;
-  perfects = 0;
-  turns = 0;
   maxHeight = 0;
   readonly popped = new Set<number>();
 
@@ -77,6 +81,12 @@ export class Ride {
   /** Height of the seat in chain lengths: 0 at the bottom, 1 level, 2 over the top. */
   get height(): number {
     return 1 - Math.cos(this.angle);
+  }
+
+  /** How far this swing will go if nothing changes, as an angle. */
+  get amplitude(): number {
+    const cosine = Math.cos(this.angle) - this.speed ** 2 / (2 * GRAVITY);
+    return cosine <= -1 ? Math.PI : Math.acos(cosine);
   }
 
   /** Whether holding adds height right now. */
@@ -109,16 +119,16 @@ export class Ride {
     this.lean += (leanTarget - this.lean) * (1 - Math.exp(-LEAN_SPEED * STEP));
 
     const push = playing ? this.push(this.lean, this.speed) : 0;
-    const drag = this.phase === 'cleared' || this.phase === 'failed' ? 0.35 : AIR;
+    const drag = this.phase === 'cleared' || this.phase === 'failed' ? BRAKES : AIR;
 
     const before = { angle: this.angle, speed: this.speed };
-    this.speed += (-K * Math.sin(this.angle) + push - drag * this.speed) * STEP;
+    this.speed += (-GRAVITY * Math.sin(this.angle) + push - drag * this.speed) * STEP;
     this.angle += this.speed * STEP;
     this.maxHeight = Math.max(this.maxHeight, this.height);
     if (playing || this.phase === 'over') this.popBalloons(before.angle);
 
     if (Math.sign(before.angle) !== Math.sign(this.angle)) {
-      this.events.push({ type: 'bottom', speed: Math.abs(this.speed) });
+      this.events.push({ type: 'bottom' });
     }
 
     if (playing) {
@@ -144,7 +154,7 @@ export class Ride {
     const way = Math.sign(speed);
     if (this.phase !== 'riding' || way === 0) return null;
     for (let time = STEP; time < 20; time += STEP) {
-      speed += (-K * Math.sin(angle) + this.push(way, speed) - AIR * speed) * STEP;
+      speed += (-GRAVITY * Math.sin(angle) + this.push(way, speed) - AIR * speed) * STEP;
       angle += speed * STEP;
       if (Math.abs(angle) >= Math.PI) return null;
       if (Math.sign(speed) !== way) return { angle, time };
@@ -180,7 +190,6 @@ export class Ride {
     // A turn the player never answered is a miss, even if the next one comes early.
     if (this.openTurn) this.judge(Infinity);
     if (this.phase !== 'riding') return;
-    this.turns++;
     this.turnHeight = this.height;
     this.events.push({ type: 'turn', forward });
     this.openTurn = { time: this.time, wantsHold: forward };
@@ -196,7 +205,6 @@ export class Ride {
 
     if (judgement === 'perfect') {
       this.streak++;
-      this.perfects++;
       this.bestStreak = Math.max(this.bestStreak, this.streak);
     } else if (judgement === 'miss') {
       this.streak = 0;
@@ -221,6 +229,7 @@ export class Ride {
   }
 }
 
+/** One for going over, one for both shoes, one for beating par. */
 export function stars(ride: Ride, par: number): number {
   if (ride.phase !== 'cleared') return 0;
   return 1 + (ride.shoes === 2 ? 1 : 0) + (ride.time <= par ? 1 : 0);

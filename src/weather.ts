@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+/** Size of the box in metres. What leaves on one side comes back on the other. */
 const BOX = 14;
 
 /** Rain or snow in a box that travels with the camera. Speed stretches every drop along the way it is passed. */
@@ -9,6 +10,8 @@ export class Weather {
   private readonly last = new THREE.Vector3();
   private readonly fallen = new THREE.Vector3();
   private hasLast = false;
+  /** Metres per second. */
+  private readonly fall: number;
 
   constructor(kind: 'rain' | 'snow', count: number, night: boolean) {
     const geometry = new THREE.InstancedBufferGeometry();
@@ -64,8 +67,6 @@ export class Weather {
     this.mesh = new THREE.Mesh(geometry, this.material);
     this.mesh.frustumCulled = false;
   }
-
-  private readonly fall: number;
 
   update(camera: THREE.Vector3, dt: number): void {
     if (dt <= 0) return;

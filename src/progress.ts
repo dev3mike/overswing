@@ -2,7 +2,7 @@ import { CITIES } from './cities';
 import type { Save } from './save';
 
 /** Cities open from the start. Each city cleared opens one more. */
-export const OPEN_AT_START = 3;
+const OPEN_AT_START = 3;
 
 /** How many more cities must be cleared before this one opens. 0 means open. */
 export function clearsNeeded(best: Save['best'], index: number): number {

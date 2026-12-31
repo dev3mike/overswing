@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-
-const FULLSCREEN = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+import { SCREEN_VERTEX } from './glsl';
 
 /**
  * Draws a frame in four steps: the city, motion blur on the city, the sharp rider on
@@ -37,7 +36,7 @@ export class Pipeline {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.55, 1.05);
 
     this.blur = new THREE.ShaderMaterial({
-      vertexShader: FULLSCREEN,
+      vertexShader: SCREEN_VERTEX,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
         uniform sampler2D image, depth;
@@ -78,7 +77,7 @@ export class Pipeline {
 
     this.copy = new FullScreenQuad(
       new THREE.ShaderMaterial({
-        vertexShader: FULLSCREEN,
+        vertexShader: SCREEN_VERTEX,
         fragmentShader: 'varying vec2 vUv; uniform sampler2D image; void main() { gl_FragColor = texture2D(image, vUv); }',
         uniforms: { image: { value: this.full.texture } },
         depthTest: false,
@@ -87,7 +86,7 @@ export class Pipeline {
     );
     this.finish = new FullScreenQuad(
       new THREE.ShaderMaterial({
-        vertexShader: FULLSCREEN,
+        vertexShader: SCREEN_VERTEX,
         fragmentShader: /* glsl */ `
           varying vec2 vUv;
           uniform sampler2D image;
@@ -95,6 +94,7 @@ export class Pipeline {
           vec3 film(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
           float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
           void main() {
+            // Split colours, film curve, saturation, dark corners, sRGB, then grain against banding.
             vec2 c = vUv - 0.5;
             float r = dot(c, c);
             vec2 split = c * r * 0.016 * rush;

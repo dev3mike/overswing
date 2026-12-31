@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inAir } from './atmosphere';
-import type { City } from './cities';
+import { SEAT_HEIGHT, type City } from './cities';
+import { paint, unindexed, type Paint } from './geometry';
 import { seeded } from './random';
 import { BALLOONS } from './rules';
 
@@ -23,14 +24,21 @@ export interface Turn {
   time: number;
 }
 
-function colored(geometry: THREE.BufferGeometry, color: string | ((x: number, y: number, z: number) => string)): THREE.BufferGeometry {
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-  const p = flat.attributes.position!;
-  const colors = new Float32Array(p.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) c.set(typeof color === 'string' ? color : color(p.getX(i), p.getY(i), p.getZ(i))).toArray(colors, i * 3);
-  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return flat;
+interface Flight {
+  kind: Flyby;
+  center: THREE.Vector3;
+  /** -1 flies left, 1 flies right. */
+  heading: number;
+  /** How far to one side to stay, to pass clear of the balloons. */
+  clear: number;
+  /** Seconds until the rider hangs still, and since the start. */
+  time: number;
+  age: number;
+}
+
+/** A painted part, ready to merge with others. */
+function part(geometry: THREE.BufferGeometry, color: Paint): THREE.BufferGeometry {
+  return paint(unindexed(geometry), color);
 }
 
 /** Everything in the air apart from the rider. Lives in the city's scene and is cleaned up with it. */
@@ -50,11 +58,10 @@ export class Flyers {
   private readonly tailRotor: THREE.Mesh;
   private readonly clock = { value: 0 };
   private readonly random: () => number;
-  private flight: { kind: Flyby; center: THREE.Vector3; heading: number; clear: number; time: number; age: number } | null = null;
+  private flight: Flight | null = null;
 
   constructor(
     private readonly city: City,
-    private readonly seatHeight: number,
     landmarkZ: number,
   ) {
     this.random = seeded(city.id.length * 311 + 5);
@@ -126,9 +133,10 @@ export class Flyers {
     this.engine.level = 0;
   }
 
-  private onArc(angle: number, below: number, ahead: number): THREE.Vector3 {
+  /** A point seen from the seat at an angle of the swing, `above` metres above the seat and `ahead` metres in front. */
+  private onArc(angle: number, above: number, ahead: number): THREE.Vector3 {
     const { height } = this.city;
-    return new THREE.Vector3(0, below - height, -ahead).applyAxisAngle(X, angle).add(new THREE.Vector3(0, height + this.seatHeight, 0));
+    return new THREE.Vector3(0, above - height, -ahead).applyAxisAngle(X, angle).add(new THREE.Vector3(0, height + SEAT_HEIGHT, 0));
   }
 
   /** A point ahead of the rider's eyes at an angle of the swing, a little above the shoes. */
@@ -171,7 +179,7 @@ export class Flyers {
     this.flock.instanceMatrix.needsUpdate = true;
   }
 
-  private moveHelicopter({ center, heading, clear }: { center: THREE.Vector3; heading: number; clear: number }, since: number, camera: THREE.Vector3, dt: number): void {
+  private moveHelicopter({ center, heading, clear }: Flight, since: number, camera: THREE.Vector3, dt: number): void {
     const { helicopter, engine } = this;
     helicopter.position.copy(center);
     let yaw = -heading * Math.PI / 2;
@@ -210,8 +218,8 @@ export class Flyers {
     }
     skin.computeVertexNormals();
     const geometry = mergeGeometries([
-      colored(skin, '#ffffff'),
-      colored(new THREE.CylinderGeometry(0.018, 0.018, 2.5, 4).translate(0, 1.25, 0), '#d8d2c6'),
+      part(skin, '#ffffff'),
+      part(new THREE.CylinderGeometry(0.018, 0.018, 2.5, 4).translate(0, 1.25, 0), '#d8d2c6'),
     ]);
     const material = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22 }), 'balloon', {
       emissive: 'totalEmissiveRadiance += diffuseColor.rgb * mix(0.12, 0.5, night);',
@@ -246,10 +254,10 @@ export class Flyers {
         s * 0.48, 0, -0.24, s * 1.08, 0, 0.1, s * 0.46, 0, 0.06,
       ], 3));
       g.computeVertexNormals();
-      return colored(g, (x) => (Math.abs(x) > 0.9 ? birds.tips : birds.color));
+      return part(g, (x) => (Math.abs(x) > 0.9 ? birds.tips : birds.color));
     };
-    const body = colored(new THREE.SphereGeometry(1, 10, 8).scale(0.085, 0.08, 0.36), birds.color);
-    const tail = colored(new THREE.ConeGeometry(0.12, 0.3, 4).rotateX(-Math.PI / 2).scale(1, 0.2, 1).translate(0, 0, 0.4), birds.color);
+    const body = part(new THREE.SphereGeometry(1, 10, 8).scale(0.085, 0.08, 0.36), birds.color);
+    const tail = part(new THREE.ConeGeometry(0.12, 0.3, 4).rotateX(-Math.PI / 2).scale(1, 0.2, 1).translate(0, 0, 0.4), birds.color);
     for (const g of [body, tail]) g.deleteAttribute('uv');
     const geometry = mergeGeometries([body, tail, wing(-1), wing(1)]);
     const phase = Float32Array.from({ length: BIRDS }, () => this.random() * 6.28);
@@ -276,16 +284,16 @@ export class Flyers {
     const hull = new THREE.SphereGeometry(1, 28, 18).scale(1.15, 1.25, 2.6);
     const parts = [
       // Dark glass at the nose, a white belly and a painted roof.
-      colored(hull, (_, y, z) => (z < -0.9 && y > -0.45 ? dark : y < -0.35 ? white : paint)),
-      colored(new THREE.BoxGeometry(0.9, 0.6, 1.9).translate(0, 1.35, 0.2), paint),
-      colored(new THREE.CylinderGeometry(0.42, 0.16, 5.4, 12).rotateX(-Math.PI / 2).translate(0, 0.42, 4.6), paint),
-      colored(new THREE.BoxGeometry(0.12, 1.7, 0.9).rotateX(-0.35).translate(0, 1.15, 7.2), white),
-      colored(new THREE.BoxGeometry(2, 0.08, 0.5).translate(0, 0.5, 6.3), white),
-      colored(new THREE.CylinderGeometry(0.1, 0.1, 0.8, 8).translate(0, 1.95, 0.1), dark),
+      part(hull, (_, y, z) => (z < -0.9 && y > -0.45 ? dark : y < -0.35 ? white : paint)),
+      part(new THREE.BoxGeometry(0.9, 0.6, 1.9).translate(0, 1.35, 0.2), paint),
+      part(new THREE.CylinderGeometry(0.42, 0.16, 5.4, 12).rotateX(-Math.PI / 2).translate(0, 0.42, 4.6), paint),
+      part(new THREE.BoxGeometry(0.12, 1.7, 0.9).rotateX(-0.35).translate(0, 1.15, 7.2), white),
+      part(new THREE.BoxGeometry(2, 0.08, 0.5).translate(0, 0.5, 6.3), white),
+      part(new THREE.CylinderGeometry(0.1, 0.1, 0.8, 8).translate(0, 1.95, 0.1), dark),
     ];
     for (const x of [-1.05, 1.05]) {
-      parts.push(colored(new THREE.CylinderGeometry(0.07, 0.07, 4.2, 6).rotateX(Math.PI / 2).translate(x, -1.75, -0.1), dark));
-      for (const z of [-0.9, 0.9]) parts.push(colored(new THREE.CylinderGeometry(0.05, 0.05, 0.85, 6).translate(x * 0.9, -1.35, z), dark));
+      parts.push(part(new THREE.CylinderGeometry(0.07, 0.07, 4.2, 6).rotateX(Math.PI / 2).translate(x, -1.75, -0.1), dark));
+      for (const z of [-0.9, 0.9]) parts.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.85, 6).translate(x * 0.9, -1.35, z), dark));
     }
     const material = inAir(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 }), 'helicopter', {
       uniforms: { beat: this.clock },
@@ -312,9 +320,9 @@ export class Flyers {
     const profile: [number, number][] = [[0.16, -1.25], [0.34, -1.02], [0.7, -0.52], [0.93, -0.05], [1, 0.28], [0.93, 0.62], [0.72, 0.9], [0.38, 1.1], [0, 1.16]];
     const envelope = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 32);
     const geometry = mergeGeometries([
-      colored(envelope, '#ffffff'),
-      colored(new THREE.BoxGeometry(0.2, 0.15, 0.2).translate(0, -1.62, 0), '#7a5230'),
-      ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, z]) => colored(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 4).translate(x! * 0.09, -1.4, z! * 0.09), '#4a3a2c')),
+      part(envelope, '#ffffff'),
+      part(new THREE.BoxGeometry(0.2, 0.15, 0.2).translate(0, -1.62, 0), '#7a5230'),
+      ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, z]) => part(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 4).translate(x! * 0.09, -1.4, z! * 0.09), '#4a3a2c')),
     ]);
     const count = 7;
     const phase = Float32Array.from({ length: count }, () => this.random() * 6.28);

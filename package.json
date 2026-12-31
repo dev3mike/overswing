@@ -2,7 +2,15 @@
   "name": "overswing",
   "private": true,
   "version": "0.1.0",
+  "description": "A giant swing for the browser, with a chain as long as the city's tallest tower.",
+  "license": "MIT",
+  "author": "Masoud Banimahd (https://masoudb.com)",
+  "homepage": "https://overswing.masoudb.com",
+  "repository": "github:dev3mike/overswing",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

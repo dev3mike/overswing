@@ -1,51 +1,71 @@
 import type { Difficulty } from './rules';
 
+/** Linear light, so values above 1 are brighter than white paper. */
 type Rgb = [number, number, number];
 
+export type Landmark = 'empire' | 'cityhall' | 'karla' | 'eiffel' | 'shard' | 'fernseh' | 'tokyo' | 'pearl' | 'burj';
+
+/** Height of the seat above the path at the bottom of the swing, in metres. */
+export const SEAT_HEIGHT = 0.95;
+
+/** Everything that makes a city its own place. Lengths are in metres and angles in degrees. */
 export interface City {
   id: string;
   name: string;
   tower: string;
-  landmark: 'empire' | 'cityhall' | 'karla' | 'eiffel' | 'shard' | 'fernseh' | 'tokyo' | 'pearl' | 'burj';
-  /** Tower height in metres, which is also the chain length. */
+  landmark: Landmark;
+  /** Height of the tower, which is also the length of the chain. */
   height: number;
   /** Seconds for the third star. */
   par: number;
   difficulty: Difficulty;
-  /** Compass angle from straight ahead (positive to the right) and height, in degrees. */
+  /**
+   * `azimuth` is 0 straight ahead and positive to the right. The light can come from
+   * higher up than the sun is drawn, so a low sun does not leave the streets in shadow.
+   */
   sun: { azimuth: number; elevation: number; lightElevation: number; color: string; intensity: number };
   sky: {
     zenith: Rgb;
     middle: Rgb;
+    /** Colour of far-away air, and what the sun adds to it. */
     haze: Rgb;
     glow: Rgb;
     cloudLit: Rgb;
     cloudShade: Rgb;
+    /** 0 to 1. */
     cloudCover: number;
     night: boolean;
+    /** Mount Fuji on the horizon. */
     mountain: boolean;
   };
-  /** Share of light lost per metre at ground level, and how fast haze thins with height. */
+  /** Share of light lost per metre at ground level, and the height over which haze thins out. */
   haze: { density: number; falloff: number };
+  /** Strength of the light from the sky. */
   ambient: number;
   exposure: number;
+  /** Size of a block with its road, the width of that road, and how many buildings stand across and along it. */
   blocks: { x: number; z: number; road: number; lots: [number, number] };
   buildings: {
     colors: string[];
+    /** Most buildings are between `low` and `high`. A `tallShare` of them reach up to `tallest`. */
     low: number;
     high: number;
     tallShare: number;
     tallest: number;
+    /** Tall buildings get narrower in steps. */
     setbacks: boolean;
+    /** Height of a floor and width of a window bay, and the share of each that is glass. */
     floor: number;
     bay: number;
     window: [number, number];
     glass: string;
+    /** Share of windows with a light on. */
     lit: number;
-    roofs: string[];
+    /** Three roof colours, then one for what stands on the roofs. */
+    roofs: [string, string, string, string];
     /** Blocks are rings of houses around a yard. */
     courtyard?: boolean;
-    /** Height in metres of a roof-coloured top floor. */
+    /** Height of a roof-coloured top floor. */
     mansard?: number;
     waterTanks?: boolean;
   };
@@ -53,12 +73,15 @@ export interface City {
   trees: { count: number; color: string; kind: 'leafy' | 'palm' | 'spruce' };
   birds: { color: string; tips: string };
   weather?: 'rain' | 'snow';
-  /** A river or harbour along one side of the city: -1 left, 1 right, and its near and far shore in metres. */
+  /** A river or harbour along one side of the city: -1 left, 1 right, and its near and far shore. */
   water?: { side: -1 | 1; from: number; to: number; color: string };
+  /** `root` is a MIDI note and `scale` the semitones above it that the tune may use. */
   music: { bpm: number; root: number; scale: number[] };
+  /** What the ride operator says at the start, on the way up, level with the tower and over the top. */
   lines: { start: string; early: string; half: string; tower: string; over: string };
 }
 
+/** In the order they open. Timing gets no easier from one to the next. */
 export const CITIES: City[] = [
   {
     id: 'new-york',
