@@ -14,6 +14,8 @@ export class Sound {
   private windFilter!: BiquadFilterNode;
   private rumbleGain!: GainNode;
   private rainGain!: GainNode;
+  private engineGain!: GainNode;
+  private enginePan!: StereoPannerNode;
   private nextStep = 0;
   private stepIndex = 0;
   private energy = 0;
@@ -54,6 +56,15 @@ export class Sound {
     const drops = new BiquadFilterNode(c, { type: 'highpass', frequency: 3800 });
     this.rainGain = new GainNode(c, { gain: 0 });
     wind.connect(drops).connect(this.rainGain).connect(this.master);
+    // Rotor: low noise chopped eleven times a second.
+    const rotor = new BiquadFilterNode(c, { type: 'lowpass', frequency: 420, Q: 1 });
+    const chop = new GainNode(c, { gain: 0.5 });
+    const chopper = new OscillatorNode(c, { type: 'sawtooth', frequency: 11 });
+    this.engineGain = new GainNode(c, { gain: 0 });
+    this.enginePan = new StereoPannerNode(c);
+    chopper.connect(new GainNode(c, { gain: 0.5 })).connect(chop.gain);
+    wind.connect(rotor).connect(chop).connect(this.engineGain).connect(this.enginePan).connect(this.master);
+    chopper.start();
     wind.start();
     this.setCity(this.city);
   }
@@ -196,6 +207,20 @@ export class Sound {
       const at = now + i * 0.055 + Math.random() * 0.03;
       this.hiss(at, 0.05, 2300 + Math.random() * 1900, 0.12 + 0.14 * high, this.master);
     }
+  }
+
+  /** `level` is how close it is, 0 to 1. `pan` runs from -1 left to 1 right. */
+  helicopter(level: number, pan: number): void {
+    if (!this.context) return;
+    this.engineGain.gain.setTargetAtTime(level * 1.5, this.context.currentTime, 0.05);
+    this.enginePan.pan.setTargetAtTime(pan, this.context.currentTime, 0.05);
+  }
+
+  pop(): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    for (let i = 0; i < 4; i++) this.hiss(now + i * 0.045, 0.07, 1500 + i * 500, 0.75, this.master);
+    this.tone(this.note(this.stepIndex % 5, 3), now, 0.35, 'triangle', 0.16, 8000, this.master, 0.003, true);
   }
 
   shoe(back: boolean): void {

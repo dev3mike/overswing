@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bakeSky, inAir, setAir, sunDirection } from './atmosphere';
 import type { City } from './cities';
 import { buildLandmark, empireBlocks, FOOTPRINT, type Block } from './landmarks';
+import { Flyers } from './flyers';
 import { seeded } from './random';
 import { Weather } from './weather';
 
@@ -38,6 +39,7 @@ export class World {
   readonly environment: THREE.WebGLRenderTarget;
   /** Falls around the rider, so it is drawn with the rider and not with the city. */
   readonly weather: Weather | null = null;
+  readonly flyers: Flyers;
   private random: () => number;
 
   constructor(
@@ -65,6 +67,8 @@ export class World {
     this.addCars();
     this.addLamps();
     this.addGantry();
+    this.flyers = new Flyers(city, SEAT_HEIGHT, this.landmarkZ);
+    this.scene.add(this.flyers.group);
   }
 
   get landmarkZ(): number {

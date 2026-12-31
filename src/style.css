@@ -109,6 +109,10 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 #shoes .off { opacity: 0.32; transform: rotate(-24deg); }
 #shoes .off .red { fill: none; stroke: var(--paper); }
 
+#balloons { position: absolute; top: calc(100% + 44px); left: 4px; display: flex; align-items: center; gap: 2px; font-size: 21px; white-space: nowrap; font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgb(20 21 26 / 0.55); }
+#balloons svg { width: 19px; height: 27px; margin-right: 5px; }
+#balloons b { font-weight: 800; }
+
 #cue {
   position: absolute;
   left: 50%;
@@ -198,7 +202,7 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 #result-stars { display: flex; gap: 12px; margin-top: 24px; }
 #result-stars svg { width: 58px; height: 58px; fill: rgb(255 250 240 / 0.18); }
 #result-stars svg.won { fill: var(--yellow); }
-#result-stats { display: flex; gap: 34px; margin-top: 22px; }
+#result-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 30px; margin-top: 22px; }
 #result-stats dt { font-size: 17px; }
 #result-stats dd { font-weight: 800; font-size: 38px; line-height: 1; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 30px; }
@@ -224,6 +228,8 @@ button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 [data-screen='result'] #caption, [data-screen='paused'] #caption { opacity: 0; }
 
 @media (max-width: 480px) {
+  #result-stats { gap: 12px 18px; }
+  #result-stats dd { font-size: 29px; }
   #cities { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #cities button { min-width: 0; padding: 5px 4px 6px; }
 }

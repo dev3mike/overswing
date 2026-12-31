@@ -19,6 +19,7 @@ const OUTLINES: Record<City['landmark'], string> = {
 };
 
 const SHOE = `<svg viewBox="0 0 34 24"><path class="red" fill="#e02f33" stroke="#fffaf0" stroke-width="1.6" stroke-linejoin="round" d="M3 5Q9 8 13 4L20 11Q31 12 31 17H3Z"/><path d="M3 19H31" stroke="#fffaf0" stroke-width="4" stroke-linecap="round"/></svg>`;
+const BALLOON = `<svg viewBox="0 0 20 28"><path d="M10 2a8 8.500 0 0 1 2.200 16.600L14 22H6l1.800-3.400A8 8.500 0 0 1 10 2Z" fill="#ff3b3b" stroke="#fffaf0" stroke-width="1.500" stroke-linejoin="round"/></svg>`;
 const STAR = '<path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3 1.7 9.3l7.2-.9z"/>';
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -88,6 +89,15 @@ export class Hud {
   clearCaption(): void {
     clearTimeout(this.captionTimer);
     $('#caption').classList.remove('on');
+  }
+
+  /** Whether a caption is on screen. */
+  get speaking(): boolean {
+    return $('#caption').classList.contains('on');
+  }
+
+  balloons(popped: number, all: number): void {
+    $('#balloons').innerHTML = `${BALLOON}<b>${popped}</b>/${all}`;
   }
 
   verdict(judgement: Judgement, streak: number, offset: number): void {

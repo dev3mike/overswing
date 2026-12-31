@@ -51,6 +51,7 @@ export interface City {
   };
   ground: { road: string; pavement: string; park: string; path: string };
   trees: { count: number; color: string; kind: 'leafy' | 'palm' | 'spruce' };
+  birds: { color: string; tips: string };
   weather?: 'rain' | 'snow';
   /** A river or harbour along one side of the city: -1 left, 1 right, and its near and far shore in metres. */
   water?: { side: -1 | 1; from: number; to: number; color: string };
@@ -100,6 +101,7 @@ export const CITIES: City[] = [
     },
     ground: { road: '#3b3a3c', pavement: '#8d857b', park: '#4d5f2a', path: '#c3a27c' },
     trees: { count: 1500, color: '#56702c', kind: 'leafy' },
+    birds: { color: '#8f97a3', tips: '#4b515c' },
     music: { bpm: 124, root: 45, scale: [0, 3, 5, 7, 10] },
     lines: {
       start: 'Welcome to the\nEmpire State swing.',
@@ -153,6 +155,7 @@ export const CITIES: City[] = [
     trees: { count: 1300, color: '#5d7a68', kind: 'spruce' },
     weather: 'snow',
     water: { side: -1, from: 250, to: 900, color: '#2d4a5e' },
+    birds: { color: '#f4f4f0', tips: '#3a3d42' },
     music: { bpm: 122, root: 45, scale: [0, 2, 4, 7, 9] },
     lines: {
       start: 'Welcome to the\nCity Hall swing.',
@@ -204,6 +207,7 @@ export const CITIES: City[] = [
     trees: { count: 1500, color: '#4c7a36', kind: 'leafy' },
     weather: 'rain',
     water: { side: -1, from: 190, to: 760, color: '#34505a' },
+    birds: { color: '#f4f4f0', tips: '#3a3d42' },
     music: { bpm: 127, root: 43, scale: [0, 3, 5, 7, 10] },
     lines: {
       start: 'Welcome to the\nKarlatornet swing.',
@@ -255,6 +259,7 @@ export const CITIES: City[] = [
     },
     ground: { road: '#55504f', pavement: '#a99c8d', park: '#56702f', path: '#d8bd9a' },
     trees: { count: 1700, color: '#4f7032', kind: 'leafy' },
+    birds: { color: '#e9e6df', tips: '#a9a49a' },
     music: { bpm: 126, root: 48, scale: [0, 2, 4, 7, 9] },
     lines: {
       start: 'Bienvenue to the\nEiffel swing.',
@@ -305,6 +310,7 @@ export const CITIES: City[] = [
     ground: { road: '#404145', pavement: '#96908a', park: '#4b7a34', path: '#b9a98f' },
     trees: { count: 1600, color: '#4d7d34', kind: 'leafy' },
     water: { side: 1, from: 230, to: 470, color: '#4e5a4c' },
+    birds: { color: '#2b2d33', tips: '#15161a' },
     music: { bpm: 128, root: 40, scale: [0, 3, 5, 6, 7, 10] },
     lines: {
       start: 'Welcome to the\nShard swing.',
@@ -355,6 +361,7 @@ export const CITIES: City[] = [
     },
     ground: { road: '#4a494a', pavement: '#a39a8c', park: '#7c7432', path: '#c9ab7c' },
     trees: { count: 1600, color: '#d0802a', kind: 'leafy' },
+    birds: { color: '#2b2d33', tips: '#15161a' },
     music: { bpm: 134, root: 38, scale: [0, 1, 3, 7, 8] },
     lines: {
       start: 'Welcome to the\nFernsehturm swing.',
@@ -404,6 +411,7 @@ export const CITIES: City[] = [
     },
     ground: { road: '#23242c', pavement: '#45454f', park: '#1f3226', path: '#6b6470' },
     trees: { count: 1300, color: '#e58fae', kind: 'leafy' },
+    birds: { color: '#f1ede4', tips: '#d23b3b' },
     music: { bpm: 132, root: 41, scale: [0, 2, 3, 7, 8] },
     lines: {
       start: 'Welcome to the\nTokyo Tower swing.',
@@ -454,6 +462,7 @@ export const CITIES: City[] = [
     ground: { road: '#23232e', pavement: '#4a4658', park: '#1c3a30', path: '#6a6078' },
     trees: { count: 1200, color: '#3f8f6a', kind: 'leafy' },
     water: { side: -1, from: 260, to: 720, color: '#101a30' },
+    birds: { color: '#f1ede4', tips: '#d23b3b' },
     music: { bpm: 130, root: 42, scale: [0, 2, 4, 7, 9] },
     lines: {
       start: 'Welcome to the\nPearl Tower swing.',
@@ -503,6 +512,7 @@ export const CITIES: City[] = [
     },
     ground: { road: '#6b645b', pavement: '#cdb68e', park: '#7c8a4a', path: '#dcc39a' },
     trees: { count: 900, color: '#5f7d3a', kind: 'palm' },
+    birds: { color: '#8a6440', tips: '#2e2118' },
     music: { bpm: 128, root: 43, scale: [0, 1, 4, 5, 7] },
     lines: {
       start: 'Welcome to the\nBurj Khalifa swing.',

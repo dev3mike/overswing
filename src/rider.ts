@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Confetti } from './confetti';
 import { seeded } from './random';
 
 /**
@@ -234,11 +235,12 @@ export class Rider {
   private readonly torso: Limb;
   private readonly links: THREE.InstancedMesh;
   private readonly farChains: THREE.Mesh[] = [];
+  private readonly confetti = new Confetti();
   private clock = 0;
 
   constructor() {
     this.pivot.add(this.body);
-    this.body.add(this.head);
+    this.body.add(this.head, this.confetti.mesh);
 
     const jeans = denim();
     const shirt = stripes();
@@ -366,6 +368,11 @@ export class Rider {
 
   reset(): void {
     for (const foot of this.feet) foot.state = 'on';
+    this.confetti.clear();
+  }
+
+  burstBalloons(): void {
+    this.confetti.burst();
   }
 
   loseShoe(): void {
@@ -386,6 +393,7 @@ export class Rider {
   update(angle: number, lean: number, rush: number, dt: number): void {
     this.clock += dt;
     this.pivot.rotation.x = angle;
+    this.confetti.update(dt, rush);
     const out = (lean + 1) / 2;
     const flutter = rush * 0.006;
     const wobble = (n: number) => Math.sin(this.clock * (31 + n * 7) + n * 2) * flutter;

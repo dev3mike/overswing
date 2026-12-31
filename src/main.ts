@@ -6,11 +6,12 @@ import * as THREE from 'three';
 import { air, sunDirection } from './atmosphere';
 import { CITIES } from './cities';
 import { SEAT_HEIGHT, World, type Detail } from './city';
+import type { Flyby } from './flyers';
 import { Hud } from './hud';
 import { Pipeline } from './pipeline';
 import { clearsNeeded, nextCity } from './progress';
 import { Rider } from './rider';
-import { K, Ride, STEP, stars, type RideEvent } from './rules';
+import { BALLOONS, K, Ride, STEP, stars, type RideEvent } from './rules';
 import { load, store } from './save';
 import { Sound } from './sound';
 
@@ -56,6 +57,7 @@ let screen: 'loading' | 'title' | 'riding' | 'paused' | 'result' = 'loading';
 let timeScale = 1;
 let resultAt = Infinity;
 let said = new Set<string>();
+let flybys = 0;
 
 // --- Cities -----------------------------------------------------------------
 
@@ -90,7 +92,10 @@ function newRide(): void {
   ride = new Ride(CITIES[cityIndex]!.difficulty);
   rider.reset();
   pipeline.cut();
+  world.flyers.reset();
+  flybys = 0;
   hud.shoes(2);
+  hud.balloons(0, BALLOONS.length);
   hud.clearCaption();
   timeScale = 1;
   resultAt = Infinity;
@@ -208,6 +213,25 @@ function say(key: keyof (typeof CITIES)[number]['lines'], seconds?: number): voi
   hud.caption(CITIES[cityIndex]!.lines[key], seconds);
 }
 
+let flyby: Flyby | null = null;
+
+/** Sends birds or a helicopter to meet the rider at the next turn, one kind after the other. */
+function sendFlyby(): void {
+  flyby = null;
+  const turn = ride.forecastTurn();
+  if (!turn || Math.abs(turn.angle) < 0.6) return;
+  const wanted: Flyby = flybys % 2 ? 'helicopter' : 'birds';
+  flyby = world.flyers.launch(wanted, turn) ?? world.flyers.launch('birds', turn);
+  if (flyby) flybys++;
+}
+
+function greetFlyby(): void {
+  // Never talks over the ride's own lines.
+  if (!flyby || said.has(flyby) || hud.speaking) return;
+  said.add(flyby);
+  hud.caption(flyby === 'birds' ? 'Birds have\nright of way.' : 'Traffic report:\nyou.', 2.4);
+}
+
 function react(event: RideEvent, now: number): void {
   switch (event.type) {
     case 'start':
@@ -216,6 +240,13 @@ function react(event: RideEvent, now: number): void {
       break;
     case 'turn':
       sound.creak(Math.min(1, ride.height));
+      greetFlyby();
+      break;
+    case 'balloon':
+      world.flyers.pop(event.index);
+      rider.burstBalloons();
+      hud.balloons(event.popped, BALLOONS.length);
+      sound.pop();
       break;
     case 'judged':
       hud.verdict(event.judgement, event.streak, event.offset);
@@ -236,6 +267,7 @@ function react(event: RideEvent, now: number): void {
       break;
     case 'bottom':
       if (ride.phase !== 'riding') break;
+      sendFlyby();
       if (ride.maxHeight > 0.12) say('early');
       if (ride.maxHeight > 0.5) say('half');
       if (ride.maxHeight > 1.02) say('tower');
@@ -279,6 +311,7 @@ function finish(): void {
       ['Time', `${ride.time.toFixed(1)} s`],
       ['Highest', save.metric ? `${Math.round(top)} m` : `${Math.round(top * 3.28084).toLocaleString('en-US')} ft`],
       ['Best streak', String(ride.bestStreak)],
+      ['Balloons', `${ride.popped.size}/${BALLOONS.length}`],
     ],
     next: won && clearsNeeded(save.best, cityIndex + 1) === 0 ? `Fly to ${CITIES[cityIndex + 1]!.name}` : null,
   });
@@ -340,7 +373,8 @@ function draw(angle: number, dt: number, seconds: number): void {
   far.fov = near.fov;
   far.position.copy(near.position);
   far.quaternion.copy(near.quaternion);
-  far.near = Math.max(0.7, near.position.y * 0.12);
+  // Further out when high up keeps distant roofs steady, but never so far that it cuts into birds or balloons.
+  far.near = THREE.MathUtils.clamp(near.position.y * 0.12, 0.7, 2);
   for (const camera of [near, far]) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -350,6 +384,8 @@ function draw(angle: number, dt: number, seconds: number): void {
   sun.position.copy(sun.target.position).addScaledVector(sunDirection(city.sun.azimuth, city.sun.lightElevation), 4);
 
   world.weather?.update(near.position, dt);
+  world.flyers.update(near.position, dt);
+  sound.helicopter(world.flyers.engine.level, world.flyers.engine.pan);
   air.time.value = seconds;
   pipeline.shutter = calm ? 0 : 0.9;
   pipeline.rush = calm ? 0 : shownRush;

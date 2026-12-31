@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Ride, STEP, stars, type RideEvent } from '../src/rules';
+import { BALLOONS, Ride, STEP, stars, type RideEvent } from '../src/rules';
 
 const EASY = { perfect: 0.3, good: 0.6 };
 
@@ -88,6 +88,53 @@ describe('ride', () => {
     const { time } = ride;
     for (let i = 0; i < 5 / STEP; i++) ride.step();
     expect(ride.time).toBe(time);
+  });
+
+  it('bursts every balloon once on the way over, lowest first', () => {
+    const { log } = play(0.1, 200);
+    expect(log.flatMap((e) => (e.type === 'balloon' ? [e.index] : []))).toEqual(BALLOONS.map((_, i) => i));
+  });
+
+  it('bursts them all when going over backwards too', () => {
+    const ride = new Ride(EASY);
+    ride.setHeld(true);
+    ride.speed = -2.4;
+    for (let i = 0; i < 12 / STEP && ride.phase !== 'cleared'; i++) ride.step();
+    expect(ride.phase).toBe('cleared');
+    expect(ride.popped.size).toBe(BALLOONS.length);
+  });
+
+  it('leaves balloons above the highest point alone', () => {
+    const ride = new Ride(EASY);
+    ride.setHeld(true);
+    for (let i = 0; i < 60 / STEP; i++) ride.step();
+    expect(ride.popped.size).toBe(0);
+  });
+
+  it('forecasts the next stop closely for a player with good timing', () => {
+    const ride = new Ride(EASY);
+    const queue: { at: number; held: boolean }[] = [];
+    let forecast: { angle: number; at: number } | null = null;
+    let checked = 0;
+    ride.setHeld(true);
+    while (ride.phase === 'riding') {
+      ride.step();
+      for (const event of ride.takeEvents()) {
+        if (event.type === 'bottom') {
+          const next = ride.forecastTurn();
+          forecast = next && { angle: next.angle, at: ride.time + next.time };
+        }
+        if (event.type === 'turn') {
+          queue.push({ at: ride.time + 0.1, held: event.forward });
+          if (!forecast) continue;
+          expect(Math.abs(forecast.angle - ride.angle)).toBeLessThan(0.02);
+          expect(Math.abs(forecast.at - ride.time)).toBeLessThan(0.1);
+          checked++;
+        }
+      }
+      while (queue[0] && ride.time >= queue[0].at) ride.setHeld(queue.shift()!.held);
+    }
+    expect(checked).toBeGreaterThan(5);
   });
 
   it('judges each turn once', () => {

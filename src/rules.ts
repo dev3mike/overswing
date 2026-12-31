@@ -20,6 +20,8 @@ const LATE_LIMIT = 0.9;
 /** Height, in towers, above which a miss costs a shoe. */
 export const SHOE_RISK_HEIGHT = 0.5;
 const PERFECTS_PER_SHOE = 4;
+/** Where bunches of balloons hang along the swing's path. */
+export const BALLOONS = [0.42, 0.62, 0.86, 1.12, 1.42, 1.76, 2.15, 2.6];
 
 export interface Difficulty {
   /** Seconds either side of the turn that count as perfect and as good. */
@@ -37,6 +39,7 @@ export type RideEvent =
   | { type: 'shoeBack'; left: number }
   | { type: 'turn'; forward: boolean }
   | { type: 'bottom'; speed: number }
+  | { type: 'balloon'; index: number; popped: number }
   | { type: 'over' }
   | { type: 'cleared' }
   | { type: 'failed' };
@@ -55,6 +58,7 @@ export class Ride {
   perfects = 0;
   turns = 0;
   maxHeight = 0;
+  readonly popped = new Set<number>();
 
   private perfectsTowardShoe = 0;
   private changedAt = -Infinity;
@@ -104,16 +108,14 @@ export class Ride {
     const leanTarget = playing ? (this.held ? 1 : -1) : 0;
     this.lean += (leanTarget - this.lean) * (1 - Math.exp(-LEAN_SPEED * STEP));
 
-    const boost = 1 + PUSH_PER_STREAK * Math.min(this.streak, MAX_STREAK_BONUS);
-    // A streak helps good pumping only: pushing against the motion is never boosted.
-    const helping = this.lean * this.speed > 0;
-    const push = playing ? PUSH * this.lean * (helping ? boost : 1) : 0;
+    const push = playing ? this.push(this.lean, this.speed) : 0;
     const drag = this.phase === 'cleared' || this.phase === 'failed' ? 0.35 : AIR;
 
     const before = { angle: this.angle, speed: this.speed };
     this.speed += (-K * Math.sin(this.angle) + push - drag * this.speed) * STEP;
     this.angle += this.speed * STEP;
     this.maxHeight = Math.max(this.maxHeight, this.height);
+    if (playing || this.phase === 'over') this.popBalloons(before.angle);
 
     if (Math.sign(before.angle) !== Math.sign(this.angle)) {
       this.events.push({ type: 'bottom', speed: Math.abs(this.speed) });
@@ -136,10 +138,42 @@ export class Ride {
     }
   }
 
+  /** Where and when the swing will next stop if the player keeps pumping well, or null if it goes over the top. */
+  forecastTurn(): { angle: number; time: number } | null {
+    let { angle, speed } = this;
+    const way = Math.sign(speed);
+    if (this.phase !== 'riding' || way === 0) return null;
+    for (let time = STEP; time < 20; time += STEP) {
+      speed += (-K * Math.sin(angle) + this.push(way, speed) - AIR * speed) * STEP;
+      angle += speed * STEP;
+      if (Math.abs(angle) >= Math.PI) return null;
+      if (Math.sign(speed) !== way) return { angle, time };
+    }
+    return null;
+  }
+
   takeEvents(): RideEvent[] {
     const events = this.events;
     this.events = [];
     return events;
+  }
+
+  private push(lean: number, speed: number): number {
+    // A streak helps good pumping only: pushing against the motion is never boosted.
+    const boost = lean * speed > 0 ? 1 + PUSH_PER_STREAK * Math.min(this.streak, MAX_STREAK_BONUS) : 1;
+    return PUSH * lean * boost;
+  }
+
+  private popBalloons(from: number): void {
+    // Going over backwards passes the same places at a whole turn less.
+    const turn = this.angle < -Math.PI ? 2 * Math.PI : 0;
+    const low = Math.min(from, this.angle) + turn;
+    const high = Math.max(from, this.angle) + turn;
+    BALLOONS.forEach((at, index) => {
+      if (at < low || at > high || this.popped.has(index)) return;
+      this.popped.add(index);
+      this.events.push({ type: 'balloon', index, popped: this.popped.size });
+    });
   }
 
   private turn(forward: boolean): void {
