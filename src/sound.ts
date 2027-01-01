@@ -28,6 +28,8 @@ export class Sound {
   private music!: GainNode;
   private echo!: DelayNode;
   private noise!: AudioBuffer;
+  /** Wind, rumble, rain and helicopter. Silent unless a ride is on. */
+  private ambience!: GainNode;
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
   private rumbleGain!: GainNode;
@@ -69,17 +71,19 @@ export class Sound {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
+    this.ambience = new GainNode(c, { gain: 0 });
+    this.ambience.connect(this.master);
     // One loop of noise, filtered four ways: wind, rumble, rain and a helicopter.
     const wind = new AudioBufferSourceNode(c, { buffer: this.noise, loop: true });
     this.windFilter = new BiquadFilterNode(c, { type: 'bandpass', frequency: 300, Q: 0.7 });
     this.windGain = new GainNode(c, { gain: 0 });
-    wind.connect(this.windFilter).connect(this.windGain).connect(this.master);
+    wind.connect(this.windFilter).connect(this.windGain).connect(this.ambience);
     const rumble = new BiquadFilterNode(c, { type: 'lowpass', frequency: 110 });
     this.rumbleGain = new GainNode(c, { gain: 0 });
-    wind.connect(rumble).connect(this.rumbleGain).connect(this.master);
+    wind.connect(rumble).connect(this.rumbleGain).connect(this.ambience);
     const drops = new BiquadFilterNode(c, { type: 'highpass', frequency: 3800 });
     this.rainGain = new GainNode(c, { gain: 0 });
-    wind.connect(drops).connect(this.rainGain).connect(this.master);
+    wind.connect(drops).connect(this.rainGain).connect(this.ambience);
     // Rotor: low noise chopped eleven times a second.
     const rotor = new BiquadFilterNode(c, { type: 'lowpass', frequency: 420, Q: 1 });
     const chop = new GainNode(c, { gain: 0.5 });
@@ -87,7 +91,7 @@ export class Sound {
     this.engineGain = new GainNode(c, { gain: 0 });
     this.enginePan = new StereoPannerNode(c);
     chopper.connect(new GainNode(c, { gain: 0.5 })).connect(chop.gain);
-    wind.connect(rotor).connect(chop).connect(this.engineGain).connect(this.enginePan).connect(this.master);
+    wind.connect(rotor).connect(chop).connect(this.engineGain).connect(this.enginePan).connect(this.ambience);
     chopper.start();
     wind.start();
     this.setCity(this.city);
@@ -125,12 +129,13 @@ export class Sound {
     this.music.gain.setTargetAtTime(0, this.context.currentTime, 0.7);
   }
 
-  /** `speed` and `energy` run from 0 to 1. */
-  update(speed: number, energy: number): void {
+  /** `speed` and `energy` run from 0 to 1. `riding` is false on the title and the result, where the wind dies down. */
+  update(speed: number, energy: number, riding: boolean): void {
     const c = this.context;
     if (!c || c.state !== 'running') return;
     this.energy = energy;
     const now = c.currentTime;
+    this.ambience.gain.setTargetAtTime(riding ? 1 : 0, now, riding ? 0.1 : 0.5);
     this.windGain.gain.setTargetAtTime(0.02 + 0.85 * speed ** 1.8, now, 0.06);
     this.windFilter.frequency.setTargetAtTime(220 + 1500 * speed ** 1.4, now, 0.06);
     this.rumbleGain.gain.setTargetAtTime(1.3 * speed ** 3, now, 0.05);

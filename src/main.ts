@@ -184,7 +184,13 @@ addEventListener('keyup', (event) => {
   if (event.code === 'Space') release();
 });
 addEventListener('blur', pause);
-document.addEventListener('visibilitychange', () => document.hidden && pause());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pause();
+    // Only a ride can be paused, but no screen may be heard from a hidden page.
+    sound.pause();
+  } else if (screen !== 'paused') sound.resume();
+});
 
 $('#resume').addEventListener('click', resume);
 $('#quit').addEventListener('click', () => {
@@ -327,8 +333,7 @@ function frame(now: number): void {
   const angle = Math.abs(step) > 1 ? ride.angle : previousAngle + step * (owed / STEP);
   view.draw(ride, angle, screen === 'paused' ? 0 : dt, now / 1000, save.comfort);
 
-  const swinging = screen === 'riding' || screen === 'title';
-  sound.update(swinging ? view.rush : view.rush * 0.5, Math.min(1, ride.maxHeight / 1.6));
+  sound.update(view.rush, Math.min(1, ride.maxHeight / 1.6), screen === 'riding');
   sound.helicopter(view.world.flyers.engine.level, view.world.flyers.engine.pan);
   if (screen === 'riding') hud.update(ride, save.metric);
   if (now >= resultAt && screen === 'riding') {
